@@ -182,3 +182,5 @@ CampusPilot AI is configured via `vercel.json` and `/api/index.js` to deploy **b
 6. **Schedule Session:** Ask: `"Add a study session for tomorrow at 6 PM."` — verify it appears in **Calendar**.
 7. **Destructive Safety Confirmation:** Ask: `"Delete the Python assignment"` — verify the confirmation card appears before deletion occurs.
 8. **Notice Intelligence:** Open **Campus Notices**, click **Analyze** on the Mid-Semester Exam notice, and convert extracted tasks into assignments.
+### Latest Update
+Production authentication and demo login improvements.
