@@ -4,6 +4,7 @@ import { getDb } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { analyzeNoticeText } from '../services/academicService.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import { getTodayISO } from '../utils/dateUtils.js';
 
 const router = Router();
@@ -22,118 +23,140 @@ const analyzeSchema = z.object({
   noticeId: z.number().int().optional(),
 });
 
-router.get('/', (req, res) => {
-  const db = getDb();
-  const category = String(req.query.category || '').trim();
-  const q = String(req.query.q || '').trim().toLowerCase();
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const db = await getDb();
+    const category = String(req.query.category || '').trim();
+    const q = String(req.query.q || '').trim().toLowerCase();
 
-  let rows = db
-    .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC, id DESC')
-    .all(req.user.id);
+    let rows = await db
+      .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC, id DESC')
+      .all(req.user.id);
 
-  if (category && category !== 'All') {
-    rows = rows.filter((n) => n.category === category);
-  }
-  if (q) {
-    rows = rows.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        n.content.toLowerCase().includes(q) ||
-        n.category.toLowerCase().includes(q)
-    );
-  }
+    if (category && category !== 'All') {
+      rows = rows.filter((n) => n.category === category);
+    }
+    if (q) {
+      rows = rows.filter(
+        (n) =>
+          n.title.toLowerCase().includes(q) ||
+          n.content.toLowerCase().includes(q) ||
+          n.category.toLowerCase().includes(q)
+      );
+    }
 
-  const parsed = rows.map((n) => ({
-    ...n,
-    is_important: Boolean(n.is_important),
-    is_read: Boolean(n.is_read),
-    ai_summary: n.ai_summary_json ? JSON.parse(n.ai_summary_json) : null,
-  }));
+    const parsed = rows.map((n) => ({
+      ...n,
+      is_important: Boolean(n.is_important),
+      is_read: Boolean(n.is_read),
+      ai_summary: n.ai_summary_json ? JSON.parse(n.ai_summary_json) : null,
+    }));
 
-  return res.json({ notices: parsed });
-});
+    return res.json({ notices: parsed });
+  })
+);
 
-router.post('/', validateBody(noticeSchema), (req, res) => {
-  const { title, content, category, is_important, posted_date } = req.validated;
-  const db = getDb();
-  const result = db
-    .prepare(
-      `INSERT INTO notices (user_id, title, content, category, is_important, is_read, posted_date)
-       VALUES (?, ?, ?, ?, ?, 0, ?)`
-    )
-    .run(req.user.id, title, content, category, is_important ? 1 : 0, posted_date || getTodayISO());
+router.post(
+  '/',
+  validateBody(noticeSchema),
+  asyncHandler(async (req, res) => {
+    const { title, content, category, is_important, posted_date } = req.validated;
+    const db = await getDb();
+    const result = await db
+      .prepare(
+        `INSERT INTO notices (user_id, title, content, category, is_important, is_read, posted_date)
+         VALUES (?, ?, ?, ?, ?, 0, ?)`
+      )
+      .run(req.user.id, title, content, category, is_important ? 1 : 0, posted_date || getTodayISO());
 
-  const created = db.prepare('SELECT * FROM notices WHERE id = ?').get(Number(result.lastInsertRowid));
-  return res.status(201).json({
-    notice: {
-      ...created,
-      is_important: Boolean(created.is_important),
-      is_read: Boolean(created.is_read),
-      ai_summary: null,
-    },
-  });
-});
+    const created = await db
+      .prepare('SELECT * FROM notices WHERE id = ?')
+      .get(Number(result.lastInsertRowid));
+    return res.status(201).json({
+      notice: {
+        ...created,
+        is_important: Boolean(created.is_important),
+        is_read: Boolean(created.is_read),
+        ai_summary: null,
+      },
+    });
+  })
+);
 
-router.put('/:id', validateBody(noticeSchema), (req, res) => {
-  const id = Number(req.params.id);
-  const db = getDb();
-  const existing = db.prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?').get(id, req.user.id);
-  if (!existing) {
-    return res.status(404).json({ error: 'Notice not found.' });
-  }
+router.put(
+  '/:id',
+  validateBody(noticeSchema),
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const db = await getDb();
+    const existing = await db
+      .prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?')
+      .get(id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Notice not found.' });
+    }
 
-  const { title, content, category, is_important, posted_date } = req.validated;
-  db.prepare(
-    `UPDATE notices
-     SET title = ?, content = ?, category = ?, is_important = ?, posted_date = ?, updated_at = datetime('now')
-     WHERE id = ? AND user_id = ?`
-  ).run(
-    title,
-    content,
-    category,
-    is_important ? 1 : 0,
-    posted_date || existing.posted_date,
-    id,
-    req.user.id
-  );
+    const { title, content, category, is_important, posted_date } = req.validated;
+    await db
+      .prepare(
+        `UPDATE notices
+         SET title = ?, content = ?, category = ?, is_important = ?, posted_date = ?, updated_at = datetime('now')
+         WHERE id = ? AND user_id = ?`
+      )
+      .run(
+        title,
+        content,
+        category,
+        is_important ? 1 : 0,
+        posted_date || existing.posted_date,
+        id,
+        req.user.id
+      );
 
-  const updated = db.prepare('SELECT * FROM notices WHERE id = ?').get(id);
-  return res.json({
-    notice: {
-      ...updated,
-      is_important: Boolean(updated.is_important),
-      is_read: Boolean(updated.is_read),
-      ai_summary: updated.ai_summary_json ? JSON.parse(updated.ai_summary_json) : null,
-    },
-  });
-});
+    const updated = await db.prepare('SELECT * FROM notices WHERE id = ?').get(id);
+    return res.json({
+      notice: {
+        ...updated,
+        is_important: Boolean(updated.is_important),
+        is_read: Boolean(updated.is_read),
+        ai_summary: updated.ai_summary_json ? JSON.parse(updated.ai_summary_json) : null,
+      },
+    });
+  })
+);
 
-router.patch('/:id/read', (req, res) => {
-  const id = Number(req.params.id);
-  const db = getDb();
-  const existing = db.prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?').get(id, req.user.id);
-  if (!existing) {
-    return res.status(404).json({ error: 'Notice not found.' });
-  }
+router.patch(
+  '/:id/read',
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const db = await getDb();
+    const existing = await db
+      .prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?')
+      .get(id, req.user.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Notice not found.' });
+    }
 
-  const nextRead = existing.is_read === 1 ? 0 : 1;
-  db.prepare(`UPDATE notices SET is_read = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`).run(
-    nextRead,
-    id,
-    req.user.id
-  );
+    const nextRead = existing.is_read === 1 ? 0 : 1;
+    await db
+      .prepare(`UPDATE notices SET is_read = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
+      .run(nextRead, id, req.user.id);
 
-  return res.json({ id, is_read: Boolean(nextRead) });
-});
+    return res.json({ id, is_read: Boolean(nextRead) });
+  })
+);
 
 router.post('/analyze', validateBody(analyzeSchema), async (req, res) => {
   try {
     const analysis = await analyzeNoticeText(req.validated.text);
     if (req.validated.noticeId) {
-      const db = getDb();
-      db.prepare(
-        `UPDATE notices SET ai_summary_json = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`
-      ).run(JSON.stringify(analysis), req.validated.noticeId, req.user.id);
+      const db = await getDb();
+      await db
+        .prepare(
+          `UPDATE notices SET ai_summary_json = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`
+        )
+        .run(JSON.stringify(analysis), req.validated.noticeId, req.user.id);
     }
     return res.json({ analysis });
   } catch (err) {
@@ -145,14 +168,19 @@ router.post('/analyze', validateBody(analyzeSchema), async (req, res) => {
   }
 });
 
-router.delete('/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const db = getDb();
-  const result = db.prepare('DELETE FROM notices WHERE id = ? AND user_id = ?').run(id, req.user.id);
-  if (result.changes === 0) {
-    return res.status(404).json({ error: 'Notice not found.' });
-  }
-  return res.json({ deleted: true, id });
-});
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const db = await getDb();
+    const result = await db
+      .prepare('DELETE FROM notices WHERE id = ? AND user_id = ?')
+      .run(id, req.user.id);
+    if (result.changes === 0) {
+      return res.status(404).json({ error: 'Notice not found.' });
+    }
+    return res.json({ deleted: true, id });
+  })
+);
 
 export default router;

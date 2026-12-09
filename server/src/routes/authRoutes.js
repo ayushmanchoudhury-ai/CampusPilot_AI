@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { getDb } from '../db/database.js';
 import { DEMO_ACCOUNT, seedDemoDataForUser } from '../db/seed.js';
 import {
@@ -10,6 +11,7 @@ import {
   signAuthToken,
 } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import { hashPassword, verifyPassword } from '../utils/crypto.js';
 import { getTodayISO } from '../utils/dateUtils.js';
 
@@ -38,81 +40,96 @@ const profileSchema = z.object({
   daily_study_goal: z.number().min(0.5).max(16),
 });
 
-router.post('/register', validateBody(registerSchema), (req, res) => {
-  const { name, email, password, university, major, semester } = req.validated;
-  const db = getDb();
+router.post(
+  '/register',
+  validateBody(registerSchema),
+  asyncHandler(async (req, res) => {
+    const { name, email, password, university, major, semester } = req.validated;
+    const db = await getDb();
 
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-  if (existing) {
-    return res.status(409).json({ error: 'An account with this email already exists.' });
-  }
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
 
-  const passwordHash = hashPassword(password);
-  const result = db.prepare(`
-    INSERT INTO users (name, email, password_hash, university, major, semester, target_attendance, daily_study_goal)
-    VALUES (?, ?, ?, ?, ?, ?, 75, 4)
-  `).run(
-    name,
-    email,
-    passwordHash,
-    university || 'Nova Institute of Technology',
-    major || 'Computer Science',
-    semester || 'Semester 1'
-  );
+    const passwordHash = hashPassword(password);
+    const result = await db
+      .prepare(
+        `INSERT INTO users (name, email, password_hash, university, major, semester, target_attendance, daily_study_goal)
+         VALUES (?, ?, ?, ?, ?, ?, 75, 4)`
+      )
+      .run(
+        name,
+        email,
+        passwordHash,
+        university || 'Nova Institute of Technology',
+        major || 'Computer Science',
+        semester || 'Semester 1'
+      );
 
-  const userId = Number(result.lastInsertRowid);
+    const userId = Number(result.lastInsertRowid);
 
-  // Create starter welcome notice & conversation so the new account feels ready
-  db.prepare(`
-    INSERT INTO notices (user_id, title, content, category, is_important, is_read, posted_date)
-    VALUES (?, ?, ?, 'General', 0, 0, ?)
-  `).run(
-    userId,
-    'Welcome to CampusPilot AI',
-    'Your workspace is ready. Add your subjects in Attendance and Timetable, or ask CampusPilot AI Agent to create assignments, track attendance, and plan your weekly study schedule.',
-    getTodayISO()
-  );
+    // Create starter welcome notice & conversation so the new account feels ready
+    await db
+      .prepare(
+        `INSERT INTO notices (user_id, title, content, category, is_important, is_read, posted_date)
+         VALUES (?, ?, ?, 'General', 0, 0, ?)`
+      )
+      .run(
+        userId,
+        'Welcome to CampusPilot AI',
+        'Your workspace is ready. Add your subjects in Attendance and Timetable, or ask CampusPilot AI Agent to create assignments, track attendance, and plan your weekly study schedule.',
+        getTodayISO()
+      );
 
-  const conv = db.prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)').run(
-    userId,
-    'CampusPilot Command Center'
-  );
-  db.prepare(`
-    INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
-    VALUES (?, ?, 'assistant', ?, 'demo')
-  `).run(
-    Number(conv.lastInsertRowid),
-    userId,
-    `Welcome to CampusPilot AI, ${name}! Ask me to add assignments, build a study plan, check attendance, or add calendar events.`
-  );
+    const conv = await db
+      .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
+      .run(userId, 'CampusPilot Command Center');
 
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-  const token = signAuthToken(user);
-  setAuthCookie(res, token);
+    await db
+      .prepare(
+        `INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
+         VALUES (?, ?, 'assistant', ?, ?)`
+      )
+      .run(
+        Number(conv.lastInsertRowid),
+        userId,
+        `Welcome to CampusPilot AI, ${name}! Ask me to add assignments, build a study plan, check attendance, or add calendar events.`,
+        config.geminiApiKey ? 'gemini' : 'demo'
+      );
 
-  return res.status(201).json({
-    user: sanitizeUser(user),
-    token,
-  });
-});
+    const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
 
-router.post('/login', validateBody(loginSchema), (req, res) => {
-  const { email, password } = req.validated;
-  const db = getDb();
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    return res.status(201).json({
+      user: sanitizeUser(user),
+      token,
+    });
+  })
+);
 
-  if (!user || !verifyPassword(password, user.password_hash)) {
-    return res.status(401).json({ error: 'Invalid email or password.' });
-  }
+router.post(
+  '/login',
+  validateBody(loginSchema),
+  asyncHandler(async (req, res) => {
+    const { email, password } = req.validated;
+    const db = await getDb();
+    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
 
-  const token = signAuthToken(user);
-  setAuthCookie(res, token);
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
 
-  return res.json({
-    user: sanitizeUser(user),
-    token,
-  });
-});
+    const token = signAuthToken(user);
+    setAuthCookie(res, token);
+
+    return res.json({
+      user: sanitizeUser(user),
+      token,
+    });
+  })
+);
 
 router.post('/logout', (_req, res) => {
   clearAuthCookie(res);
@@ -123,27 +140,43 @@ router.get('/me', requireAuth, (req, res) => {
   return res.json({ user: req.user });
 });
 
-router.put('/profile', requireAuth, validateBody(profileSchema), (req, res) => {
-  const { name, university, major, semester, target_attendance, daily_study_goal } = req.validated;
-  const db = getDb();
+router.put(
+  '/profile',
+  requireAuth,
+  validateBody(profileSchema),
+  asyncHandler(async (req, res) => {
+    const { name, university, major, semester, target_attendance, daily_study_goal } = req.validated;
+    const db = await getDb();
 
-  db.prepare(`
-    UPDATE users
-    SET name = ?, university = ?, major = ?, semester = ?, target_attendance = ?, daily_study_goal = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(name, university, major, semester, target_attendance, daily_study_goal, req.user.id);
+    await db
+      .prepare(
+        `UPDATE users
+         SET name = ?, university = ?, major = ?, semester = ?, target_attendance = ?, daily_study_goal = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      )
+      .run(name, university, major, semester, target_attendance, daily_study_goal, req.user.id);
 
-  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  return res.json({ user: sanitizeUser(updated) });
-});
+    const updated = await db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    return res.json({ user: sanitizeUser(updated) });
+  })
+);
 
-router.post('/reset-demo', requireAuth, (req, res) => {
-  if (req.user.email !== DEMO_ACCOUNT.email) {
-    return res.status(403).json({ error: 'Demo reset is only available on the demo student account.' });
-  }
-  const db = getDb();
-  seedDemoDataForUser(db, req.user.id);
-  return res.json({ message: 'Demo workspace restored to initial hackathon state.' });
-});
+router.post(
+  '/reset-demo',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (config.isProduction) {
+      return res.status(403).json({
+        error: 'Automatic demo workspace reset is disabled in production to protect persisted data.',
+      });
+    }
+    if (req.user.email !== DEMO_ACCOUNT.email) {
+      return res.status(403).json({ error: 'Demo reset is only available on the demo student account.' });
+    }
+    const db = await getDb();
+    await seedDemoDataForUser(db, req.user.id);
+    return res.json({ message: 'Demo workspace restored to initial hackathon state.' });
+  })
+);
 
 export default router;

@@ -125,13 +125,17 @@ export function enrichTimetableToday(rows) {
     });
 }
 
-export function computeDashboardData(db, userId) {
-  const user = db.prepare('SELECT id, name, target_attendance, daily_study_goal FROM users WHERE id = ?').get(userId);
+export async function computeDashboardData(db, userId) {
+  const user = await db
+    .prepare('SELECT id, name, target_attendance, daily_study_goal FROM users WHERE id = ?')
+    .get(userId);
   const today = getTodayISO();
   const todayDayName = getDayName();
 
   // Attendance
-  const rawAttendance = db.prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC').all(userId);
+  const rawAttendance = await db
+    .prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC')
+    .all(userId);
   const attendance = rawAttendance.map((r) => calculateAttendanceMetrics(r, user?.target_attendance || 75));
   const totalClassesSum = attendance.reduce((acc, r) => acc + r.total_classes, 0);
   const presentClassesSum = attendance.reduce((acc, r) => acc + r.present_classes, 0);
@@ -139,7 +143,7 @@ export function computeDashboardData(db, userId) {
     totalClassesSum > 0 ? Number(((presentClassesSum / totalClassesSum) * 100).toFixed(1)) : 100;
 
   // Assignments
-  const rawAssignments = db
+  const rawAssignments = await db
     .prepare('SELECT * FROM assignments WHERE user_id = ? ORDER BY status ASC, due_date ASC')
     .all(userId);
   const assignments = rawAssignments.map(enrichAssignment);
@@ -150,13 +154,13 @@ export function computeDashboardData(db, userId) {
     assignments.length > 0 ? Math.round((completedAssignments.length / assignments.length) * 100) : 100;
 
   // Calendar & Exams
-  const upcomingExams = db
+  const upcomingExams = await db
     .prepare(
       `SELECT * FROM calendar_events WHERE user_id = ? AND category = 'exam' AND event_date >= ? ORDER BY event_date ASC, start_time ASC`
     )
     .all(userId, today);
 
-  const upcomingEvents = db
+  const upcomingEvents = await db
     .prepare(
       `SELECT * FROM calendar_events WHERE user_id = ? AND event_date >= ? ORDER BY event_date ASC, start_time ASC LIMIT 8`
     )
@@ -167,7 +171,7 @@ export function computeDashboardData(db, userId) {
   const weekStart = weekDates[0].date;
   const weekEnd = addDaysISO(weekDates[weekDates.length - 1].date, 1);
 
-  const sessions = db
+  const sessions = await db
     .prepare(
       `SELECT * FROM study_sessions WHERE user_id = ? AND session_date >= ? AND session_date <= ? ORDER BY session_date ASC, start_time ASC`
     )
@@ -188,18 +192,19 @@ export function computeDashboardData(db, userId) {
   const rawTodayClasses =
     todayDayName === 'Sunday'
       ? []
-      : db
+      : await db
           .prepare('SELECT * FROM timetable WHERE user_id = ? AND day_of_week = ? ORDER BY start_time ASC')
           .all(userId, todayDayName);
   const todayTimetable = enrichTimetableToday(rawTodayClasses);
 
   // Notices
-  const recentNotices = db
+  const recentNotices = await db
     .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC LIMIT 5')
     .all(userId);
-  const unreadNoticesCount = db
+  const unreadRow = await db
     .prepare('SELECT COUNT(*) as cnt FROM notices WHERE user_id = ? AND is_read = 0')
-    .get(userId).cnt;
+    .get(userId);
+  const unreadNoticesCount = Number(unreadRow?.cnt || 0);
 
   // Deterministic Productivity Score (0-100) from real metrics
   const attendanceFactor = Math.min(100, overallAttendance) * 0.4;
@@ -315,11 +320,13 @@ export async function generateAndSaveStudyPlan(db, userId, input) {
   } = input;
 
   // Gather real student context (pending assignments, attendance gaps, upcoming exams)
-  const pendingAssignments = db
+  const pendingAssignments = await db
     .prepare(`SELECT title, subject, due_date, priority FROM assignments WHERE user_id = ? AND status = 'pending' ORDER BY due_date ASC`)
     .all(userId);
-  const attendanceRows = db.prepare(`SELECT subject, total_classes, present_classes, target_percentage FROM attendance WHERE user_id = ?`).all(userId);
-  const upcomingExams = db
+  const attendanceRows = await db
+    .prepare(`SELECT subject, total_classes, present_classes, target_percentage FROM attendance WHERE user_id = ?`)
+    .all(userId);
+  const upcomingExams = await db
     .prepare(`SELECT title, event_date FROM calendar_events WHERE user_id = ? AND category = 'exam' AND event_date >= ? ORDER BY event_date ASC`)
     .all(userId, getTodayISO());
 
@@ -494,7 +501,7 @@ Include 10 to 14 sessions total including at least 2 revision sessions and 2 sho
     };
   }
 
-  const planRes = db
+  const planRes = await db
     .prepare(
       `INSERT INTO study_plans (user_id, title, focus_subject, daily_hours, exam_date, subjects_json, summary, ai_generated)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -522,7 +529,7 @@ Include 10 to 14 sessions total including at least 2 revision sessions and 2 sho
   for (const s of generatedPlan.sessions) {
     const sType = validTypes.has(s.session_type) ? s.session_type : 'study';
     const sPrio = validPrio.has(s.priority) ? s.priority : 'medium';
-    insertSess.run(
+    await insertSess.run(
       planId,
       userId,
       String(s.day_label || 'Monday'),
@@ -536,8 +543,8 @@ Include 10 to 14 sessions total including at least 2 revision sessions and 2 sho
     );
   }
 
-  const plan = db.prepare('SELECT * FROM study_plans WHERE id = ?').get(planId);
-  const savedSessions = db
+  const plan = await db.prepare('SELECT * FROM study_plans WHERE id = ?').get(planId);
+  const savedSessions = await db
     .prepare('SELECT * FROM study_sessions WHERE plan_id = ? ORDER BY session_date ASC, start_time ASC')
     .all(planId);
 

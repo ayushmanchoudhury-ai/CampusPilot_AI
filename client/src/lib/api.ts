@@ -1,4 +1,5 @@
 const TOKEN_STORAGE_KEY = 'campuspilot_token';
+const API_ORIGIN = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
 export function getStoredToken(): string | null {
   try {
@@ -30,7 +31,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`${API_ORIGIN}/api${path}`, {
     ...options,
     headers,
     credentials: 'include',

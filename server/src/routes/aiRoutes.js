@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { executeTool, processAgentMessage, TOOL_DECLARATIONS } from '../services/aiAgentService.js';
 import { getAiEngineMode, isGeminiConfigured } from '../services/geminiClient.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -30,73 +31,82 @@ router.get('/status', (_req, res) => {
   });
 });
 
-router.get('/conversations', (req, res) => {
-  const db = getDb();
-  let conversations = db
-    .prepare('SELECT * FROM conversations WHERE user_id = ? ORDER BY updated_at DESC, id DESC')
-    .all(req.user.id);
+router.get(
+  '/conversations',
+  asyncHandler(async (req, res) => {
+    const db = await getDb();
+    let conversations = await db
+      .prepare('SELECT * FROM conversations WHERE user_id = ? ORDER BY updated_at DESC, id DESC')
+      .all(req.user.id);
 
-  if (conversations.length === 0) {
-    const created = db
-      .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
-      .run(req.user.id, 'CampusPilot Command Center');
-    conversations = db
-      .prepare('SELECT * FROM conversations WHERE id = ?')
-      .all(Number(created.lastInsertRowid));
-  }
+    if (conversations.length === 0) {
+      const created = await db
+        .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
+        .run(req.user.id, 'CampusPilot Command Center');
+      conversations = await db
+        .prepare('SELECT * FROM conversations WHERE id = ?')
+        .all(Number(created.lastInsertRowid));
+    }
 
-  const activeConvId = Number(req.query.conversationId || conversations[0].id);
-  const ownedConv = conversations.find((c) => c.id === activeConvId) || conversations[0];
+    const activeConvId = Number(req.query.conversationId || conversations[0].id);
+    const ownedConv = conversations.find((c) => c.id === activeConvId) || conversations[0];
 
-  const messages = db
-    .prepare('SELECT * FROM chat_messages WHERE conversation_id = ? AND user_id = ? ORDER BY id ASC')
-    .all(ownedConv.id, req.user.id)
-    .map((m) => ({
+    const rawMessages = await db
+      .prepare('SELECT * FROM chat_messages WHERE conversation_id = ? AND user_id = ? ORDER BY id ASC')
+      .all(ownedConv.id, req.user.id);
+
+    const messages = rawMessages.map((m) => ({
       ...m,
       tool_calls: m.tool_calls_json ? JSON.parse(m.tool_calls_json) : [],
       pending_action: m.pending_action_json ? JSON.parse(m.pending_action_json) : null,
     }));
 
-  return res.json({
-    conversations,
-    activeConversationId: ownedConv.id,
-    messages,
-    geminiConfigured: isGeminiConfigured(),
-    geminiModel: config.geminiModel,
-    engineMode: getAiEngineMode(),
-  });
-});
+    return res.json({
+      conversations,
+      activeConversationId: ownedConv.id,
+      messages,
+      geminiConfigured: isGeminiConfigured(),
+      geminiModel: config.geminiModel,
+      engineMode: getAiEngineMode(),
+    });
+  })
+);
 
-router.post('/conversations', (req, res) => {
-  const db = getDb();
-  const title = String(req.body?.title || 'New CampusPilot Session').trim().slice(0, 100);
-  const created = db
-    .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
-    .run(req.user.id, title || 'New CampusPilot Session');
-  const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(Number(created.lastInsertRowid));
-  return res.status(201).json({ conversation: conv });
-});
+router.post(
+  '/conversations',
+  asyncHandler(async (req, res) => {
+    const db = await getDb();
+    const title = String(req.body?.title || 'New CampusPilot Session').trim().slice(0, 100);
+    const created = await db
+      .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
+      .run(req.user.id, title || 'New CampusPilot Session');
+    const conv = await db
+      .prepare('SELECT * FROM conversations WHERE id = ?')
+      .get(Number(created.lastInsertRowid));
+    return res.status(201).json({ conversation: conv });
+  })
+);
 
 router.post('/chat', validateBody(chatSchema), async (req, res) => {
   try {
-    const db = getDb();
+    const db = await getDb();
     let conversationId = req.validated.conversationId;
 
     if (conversationId) {
-      const conv = db
+      const conv = await db
         .prepare('SELECT id FROM conversations WHERE id = ? AND user_id = ?')
         .get(conversationId, req.user.id);
       if (!conv) {
         return res.status(404).json({ error: 'Conversation not found.' });
       }
     } else {
-      const latest = db
+      const latest = await db
         .prepare('SELECT id FROM conversations WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1')
         .get(req.user.id);
       if (latest) {
         conversationId = latest.id;
       } else {
-        const created = db
+        const created = await db
           .prepare('INSERT INTO conversations (user_id, title) VALUES (?, ?)')
           .run(req.user.id, 'CampusPilot Command Center');
         conversationId = Number(created.lastInsertRowid);
@@ -112,7 +122,7 @@ router.post('/chat', validateBody(chatSchema), async (req, res) => {
     });
   } catch (err) {
     console.error('[CampusPilot AI Chat Error]', err.message);
-    return res.status(err.statusCode || 500).json({
+    return res.status(err.statusCode || err.status || 500).json({
       error: err.message || 'AI Assistant failed to process message.',
       code: err.code || 'AI_CHAT_ERROR',
       engineMode: getAiEngineMode(),
@@ -120,91 +130,107 @@ router.post('/chat', validateBody(chatSchema), async (req, res) => {
   }
 });
 
-router.post('/confirm-action', validateBody(confirmSchema), (req, res) => {
-  const { messageId, approved } = req.validated;
-  const db = getDb();
-  const msg = db
-    .prepare('SELECT * FROM chat_messages WHERE id = ? AND user_id = ?')
-    .get(messageId, req.user.id);
+router.post(
+  '/confirm-action',
+  validateBody(confirmSchema),
+  asyncHandler(async (req, res) => {
+    const { messageId, approved } = req.validated;
+    const db = await getDb();
+    const msg = await db
+      .prepare('SELECT * FROM chat_messages WHERE id = ? AND user_id = ?')
+      .get(messageId, req.user.id);
 
-  if (!msg || !msg.pending_action_json) {
-    return res.status(404).json({ error: 'Pending confirmation action not found.' });
-  }
+    if (!msg || !msg.pending_action_json) {
+      return res.status(404).json({ error: 'Pending confirmation action not found.' });
+    }
 
-  const pending = JSON.parse(msg.pending_action_json);
+    const pending = JSON.parse(msg.pending_action_json);
 
-  // Clear pending_action on original message so it cannot be re-executed twice
-  db.prepare('UPDATE chat_messages SET pending_action_json = NULL WHERE id = ?').run(msg.id);
+    // Clear pending_action on original message so it cannot be re-executed twice
+    await db.prepare('UPDATE chat_messages SET pending_action_json = NULL WHERE id = ?').run(msg.id);
 
-  if (!approved) {
-    const cancelInsert = db
+    if (!approved) {
+      const cancelInsert = await db
+        .prepare(
+          `INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
+           VALUES (?, ?, 'assistant', ?, ?)`
+        )
+        .run(
+          msg.conversation_id,
+          req.user.id,
+          `Action cancelled. **${pending.summary}** was not executed.`,
+          msg.engine_mode || 'gemini'
+        );
+      const saved = await db
+        .prepare('SELECT * FROM chat_messages WHERE id = ?')
+        .get(Number(cancelInsert.lastInsertRowid));
+      return res.json({
+        mutated: false,
+        assistantMessage: { ...saved, tool_calls: [], pending_action: null },
+      });
+    }
+
+    const execResult = await executeTool(db, req.user.id, pending.tool, {
+      ...pending.args,
+      confirmed: true,
+    });
+    const toolLogs = [
+      {
+        tool: pending.tool,
+        args: { ...pending.args, confirmed: true },
+        status: execResult.ok ? 'executed' : 'error',
+        result: execResult,
+      },
+    ];
+
+    const replyText = execResult.ok
+      ? `Confirmed and executed: **${pending.summary}**. Database and dashboard updated.`
+      : `Could not execute action: ${execResult.error || 'Unknown error.'}`;
+
+    const replyInsert = await db
       .prepare(
-        `INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
-         VALUES (?, ?, 'assistant', ?, ?)`
+        `INSERT INTO chat_messages (conversation_id, user_id, role, content, tool_calls_json, engine_mode)
+         VALUES (?, ?, 'assistant', ?, ?, ?)`
       )
       .run(
         msg.conversation_id,
         req.user.id,
-        `Action cancelled. **${pending.summary}** was not executed.`,
-        msg.engine_mode || 'demo'
+        replyText,
+        JSON.stringify(toolLogs),
+        msg.engine_mode || 'gemini'
       );
-    const saved = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(Number(cancelInsert.lastInsertRowid));
+
+    const saved = await db
+      .prepare('SELECT * FROM chat_messages WHERE id = ?')
+      .get(Number(replyInsert.lastInsertRowid));
     return res.json({
-      mutated: false,
-      assistantMessage: { ...saved, tool_calls: [], pending_action: null },
+      mutated: Boolean(execResult.mutated),
+      assistantMessage: {
+        ...saved,
+        tool_calls: toolLogs,
+        pending_action: null,
+      },
     });
-  }
+  })
+);
 
-  const execResult = executeTool(db, req.user.id, pending.tool, { ...pending.args, confirmed: true });
-  const toolLogs = [
-    {
-      tool: pending.tool,
-      args: { ...pending.args, confirmed: true },
-      status: execResult.ok ? 'executed' : 'error',
-      result: execResult,
-    },
-  ];
+router.delete(
+  '/conversations/:id/messages',
+  asyncHandler(async (req, res) => {
+    const convId = Number(req.params.id);
+    const db = await getDb();
+    const conv = await db
+      .prepare('SELECT id FROM conversations WHERE id = ? AND user_id = ?')
+      .get(convId, req.user.id);
+    if (!conv) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
 
-  const replyText = execResult.ok
-    ? `Confirmed and executed: **${pending.summary}**. Database and dashboard updated.`
-    : `Could not execute action: ${execResult.error || 'Unknown error.'}`;
-
-  const replyInsert = db
-    .prepare(
-      `INSERT INTO chat_messages (conversation_id, user_id, role, content, tool_calls_json, engine_mode)
-       VALUES (?, ?, 'assistant', ?, ?, ?)`
-    )
-    .run(
-      msg.conversation_id,
-      req.user.id,
-      replyText,
-      JSON.stringify(toolLogs),
-      msg.engine_mode || 'demo'
-    );
-
-  const saved = db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(Number(replyInsert.lastInsertRowid));
-  return res.json({
-    mutated: Boolean(execResult.mutated),
-    assistantMessage: {
-      ...saved,
-      tool_calls: toolLogs,
-      pending_action: null,
-    },
-  });
-});
-
-router.delete('/conversations/:id/messages', (req, res) => {
-  const convId = Number(req.params.id);
-  const db = getDb();
-  const conv = db
-    .prepare('SELECT id FROM conversations WHERE id = ? AND user_id = ?')
-    .get(convId, req.user.id);
-  if (!conv) {
-    return res.status(404).json({ error: 'Conversation not found.' });
-  }
-
-  db.prepare('DELETE FROM chat_messages WHERE conversation_id = ? AND user_id = ?').run(convId, req.user.id);
-  return res.json({ cleared: true, conversationId: convId });
-});
+    await db
+      .prepare('DELETE FROM chat_messages WHERE conversation_id = ? AND user_id = ?')
+      .run(convId, req.user.id);
+    return res.json({ cleared: true, conversationId: convId });
+  })
+);
 
 export default router;

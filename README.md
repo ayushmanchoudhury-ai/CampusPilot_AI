@@ -56,7 +56,7 @@ CampusPilot AI is a full-stack autonomous academic operating system built for st
 
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, Lucide React, Recharts
 - **Backend:** Node.js (v22+/v26), Express.js, Zod validation, Helmet, CORS, Cookie-based & Bearer JWT Auth, `crypto.scryptSync` password hashing
-- **Database:** SQLite via Node built-in `node:sqlite` (`DatabaseSync`) with foreign keys & WAL mode (schema auto-created on startup via `server/src/db/database.js`)
+- **Database:** SQLite / Turso (managed libSQL) via `@libsql/client` (schema auto-created via `server/src/db/database.js`; local SQLite file in development, Turso cloud database required in production/Vercel)
 - **AI Engine:** Official Google GenAI SDK (`@google/genai`) using `gemini-3.5-flash-lite` with function calling + optional Deterministic Demo AI Engine fallback (`ALLOW_DEMO_FALLBACK`)
 
 ---
@@ -73,9 +73,10 @@ campuspilot-ai/
 │       ├── index.js             # Express app, middleware, static production serving
 │       ├── config.js            # Env configuration loader
 │       ├── db/
-│       │   ├── database.js      # SQLite schema (10 relational tables)
-│       │   ├── seed.js          # Hackathon demo student & realistic data seeder
-│       │   └── seedCli.js       # CLI re-seed utility
+│       │   ├── database.js      # @libsql/client Turso/SQLite adapter & 10-table schema
+│       │   ├── seed.js          # Hackathon demo student seeder (dev only)
+│       │   ├── seedCli.js       # CLI re-seed utility
+│       │   └── migrateToTurso.js # Safe local SQLite -> Turso migration script
 │       ├── middleware/
 │       │   ├── auth.js          # JWT verification (httpOnly cookie + Bearer)
 │       │   └── validate.js      # Zod request validation
@@ -116,8 +117,11 @@ cp .env.example .env
 Edit `.env` and set your keys:
 - `PORT` — Backend API port (default `5000`)
 - `JWT_SECRET` — **Required.** Strong random signing secret for session JWTs (server refuses to start if missing or using the example placeholder; generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
-- `CLIENT_ORIGIN` — Frontend dev origin (default `http://localhost:5173`)
-- `DB_PATH` — SQLite database file path (default `./data/campuspilot.db`, auto-initialized and seeded on first startup)
+- `CLIENT_ORIGIN` — Comma-separated allowed frontend origins for CORS (default `http://localhost:5173`; add your Vercel URL in production)
+- `VITE_API_URL` — *(Vercel frontend env var)* Public base URL of your hosted Express backend (leave unset for local dev proxy / single-server production)
+- `DB_PATH` — Local SQLite file path for development (default `./data/campuspilot.db`; ignored when `TURSO_DATABASE_URL` is set)
+- `TURSO_DATABASE_URL` — **Required in production/Vercel.** Your Turso libSQL database URL (`libsql://...`)
+- `TURSO_AUTH_TOKEN` — **Required in production/Vercel.** Your Turso database auth token
 - `GEMINI_API_KEY` — Your server-side Google AI Studio Gemini API key (never exposed to the frontend)
 - `GEMINI_MODEL` — Gemini model name (default `gemini-3.5-flash-lite`)
 - `ALLOW_DEMO_FALLBACK` — Keep `false` for strict live Gemini responses with explicit error reporting; set `true` only if you want deterministic offline demo fallback when `GEMINI_API_KEY` is blank
@@ -134,6 +138,20 @@ npm run build
 npm start
 ```
 Then open `http://localhost:5000`.
+
+### 5. One-Click Vercel Deployment (Single Repository, Frontend + Serverless API + Turso DB)
+CampusPilot AI is configured via `vercel.json` and `/api/index.js` to deploy **both the Vite React frontend and Express `/api/*` backend in a single Vercel project** backed by persistent **Turso (managed libSQL)**:
+1. Create a free database at [Turso](https://turso.tech) and copy `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. *(Optional: run `npm --prefix server run db:migrate` locally to copy any existing local SQLite rows to Turso without overwriting data.)*
+2. Import this GitHub repository into **Vercel** (leave Root Directory as `.`).
+3. Add the required **Environment Variables** in Vercel Project Settings:
+   - `TURSO_DATABASE_URL` — Your Turso database URL (`libsql://...`)
+   - `TURSO_AUTH_TOKEN` — Your Turso auth token
+   - `JWT_SECRET` — Strong random secret (at least 32 characters)
+   - `GEMINI_API_KEY` — Your Google AI Studio Gemini API key
+   - *(Optional)* `GEMINI_MODEL=gemini-3.5-flash-lite`, `ALLOW_DEMO_FALLBACK=false`
+4. Click **Deploy**.
+   - Vercel automatically runs `npm install` (installing root serverless dependencies + `client/` + `server/`), `npm run build` (`client/dist`), and deploys `api/index.js` on Node.js `24.x`.
+   - Schema tables initialize automatically on Turso without `/tmp` storage and without automatic demo-account reseeding in production.
 
 ---
 

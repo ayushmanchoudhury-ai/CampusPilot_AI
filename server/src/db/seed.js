@@ -3,7 +3,7 @@ import { addDaysISO, getTodayISO, getWeekDatesMondayToSaturday } from '../utils/
 
 /**
  * Fictional local/hackathon demo-only student account seeded on startup for
- * interactive evaluation. Not a real user or personal credential.
+ * interactive evaluation in development. Not a real user or personal credential.
  */
 export const DEMO_ACCOUNT = {
   name: 'Alex Rivera',
@@ -14,18 +14,20 @@ export const DEMO_ACCOUNT = {
   semester: 'Semester 5',
 };
 
-export function seedDemoDataForUser(db, userId) {
+export async function seedDemoDataForUser(db, userId) {
   const today = getTodayISO();
   const weekDays = getWeekDatesMondayToSaturday();
 
-  // Clear existing data for this user if re-seeding
-  db.prepare('DELETE FROM assignments WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM attendance WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM timetable WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM study_plans WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM notices WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM calendar_events WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM conversations WHERE user_id = ?').run(userId);
+  // Clear existing data for this user when explicitly resetting demo data
+  await db.prepare('DELETE FROM chat_messages WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM study_sessions WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM assignments WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM attendance WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM timetable WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM study_plans WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM notices WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM calendar_events WHERE user_id = ?').run(userId);
+  await db.prepare('DELETE FROM conversations WHERE user_id = ?').run(userId);
 
   // 1. Assignments
   const insertAssignment = db.prepare(`
@@ -44,7 +46,7 @@ export function seedDemoDataForUser(db, userId) {
     ['Shell Scripting Utility', 'Operating Systems', 'Automated backup and log rotation bash utility.', addDaysISO(today, -5), 'medium', 'completed', `${addDaysISO(today, -5)} 20:15:00`],
   ];
   for (const row of assignments) {
-    insertAssignment.run(userId, ...row);
+    await insertAssignment.run(userId, ...row);
   }
 
   // 2. Attendance
@@ -62,7 +64,7 @@ export function seedDemoDataForUser(db, userId) {
     ['Python & AI Lab', 'CS308', 18, 16, 75],
   ];
   for (const row of attendanceRows) {
-    insertAttendance.run(userId, ...row);
+    await insertAttendance.run(userId, ...row);
   }
 
   // 3. Timetable (Monday - Saturday)
@@ -101,11 +103,11 @@ export function seedDemoDataForUser(db, userId) {
     ['Saturday', 'Mathematics', '12:00', '13:00', 'AB-105', 'Prof. Marcus Chen'],
   ];
   for (const row of timetableRows) {
-    insertTimetable.run(userId, ...row);
+    await insertTimetable.run(userId, ...row);
   }
 
   // 4. Study Plan & Sessions
-  const planResult = db.prepare(`
+  const planResult = await db.prepare(`
     INSERT INTO study_plans (user_id, title, focus_subject, daily_hours, exam_date, subjects_json, summary, ai_generated)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
@@ -139,7 +141,7 @@ export function seedDemoDataForUser(db, userId) {
 
   for (const [dayOffset, subject, topic, startTime, duration, type, priority, completed] of sessionTemplates) {
     const dayObj = weekDays[Math.min(dayOffset, weekDays.length - 1)];
-    insertSession.run(
+    await insertSession.run(
       planId,
       userId,
       dayObj.dayName,
@@ -208,7 +210,7 @@ export function seedDemoDataForUser(db, userId) {
     ],
   ];
   for (const row of notices) {
-    insertNotice.run(userId, ...row);
+    await insertNotice.run(userId, ...row);
   }
 
   // 6. Calendar Events
@@ -226,16 +228,16 @@ export function seedDemoDataForUser(db, userId) {
     ['Mathematics Focused Study Block', 'study_session', addDaysISO(today, 0), '19:00', '20:30', 'Solve past mid-sem eigenvalue questions.', 'Study Desk / Library'],
   ];
   for (const row of events) {
-    insertEvent.run(userId, ...row);
+    await insertEvent.run(userId, ...row);
   }
 
   // 7. Initial Conversation
-  const convResult = db.prepare(`
+  const convResult = await db.prepare(`
     INSERT INTO conversations (user_id, title) VALUES (?, ?)
   `).run(userId, 'CampusPilot Command Center');
   const convId = Number(convResult.lastInsertRowid);
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
     VALUES (?, ?, 'assistant', ?, 'demo')
   `).run(
@@ -245,12 +247,12 @@ export function seedDemoDataForUser(db, userId) {
   );
 }
 
-export function ensureDemoUser(db) {
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(DEMO_ACCOUNT.email);
+export async function ensureDemoUser(db) {
+  const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(DEMO_ACCOUNT.email);
   if (existing) return existing.id;
 
   const passwordHash = hashPassword(DEMO_ACCOUNT.password);
-  const result = db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO users (name, email, password_hash, university, major, semester, target_attendance, daily_study_goal)
     VALUES (?, ?, ?, ?, ?, ?, 75, 4)
   `).run(
@@ -262,6 +264,6 @@ export function ensureDemoUser(db) {
     DEMO_ACCOUNT.semester
   );
   const userId = Number(result.lastInsertRowid);
-  seedDemoDataForUser(db, userId);
+  await seedDemoDataForUser(db, userId);
   return userId;
 }

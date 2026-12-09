@@ -161,7 +161,7 @@ function addHourToHHMM(hhmm, deltaMinutes = 60) {
   return `${nh}:${nm}`;
 }
 
-export function executeTool(db, userId, toolName, rawArgs = {}) {
+export async function executeTool(db, userId, toolName, rawArgs = {}) {
   const args = rawArgs || {};
 
   switch (toolName) {
@@ -181,14 +181,16 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
         : 'medium';
       const description = String(args.description || '').trim();
 
-      const res = db
+      const res = await db
         .prepare(
           `INSERT INTO assignments (user_id, title, subject, description, due_date, priority, status)
            VALUES (?, ?, ?, ?, ?, ?, 'pending')`
         )
         .run(userId, title, subject, description, resolvedDate, priority);
 
-      const created = db.prepare('SELECT * FROM assignments WHERE id = ?').get(Number(res.lastInsertRowid));
+      const created = await db
+        .prepare('SELECT * FROM assignments WHERE id = ?')
+        .get(Number(res.lastInsertRowid));
       return {
         ok: true,
         mutated: true,
@@ -199,12 +201,12 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
     case 'update_assignment': {
       let target = null;
       if (args.assignment_id) {
-        target = db
+        target = await db
           .prepare('SELECT * FROM assignments WHERE id = ? AND user_id = ?')
           .get(Number(args.assignment_id), userId);
       } else if (args.title_match) {
         const pattern = `%${String(args.title_match).trim()}%`;
-        target = db
+        target = await db
           .prepare(
             `SELECT * FROM assignments WHERE user_id = ? AND (title LIKE ? OR subject LIKE ?) ORDER BY due_date ASC LIMIT 1`
           )
@@ -226,13 +228,15 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
       const nextDesc = args.description !== undefined ? String(args.description).trim() : target.description;
       const completedAt = nextStatus === 'completed' ? target.completed_at || new Date().toISOString() : null;
 
-      db.prepare(
-        `UPDATE assignments
-         SET title = ?, description = ?, due_date = ?, priority = ?, status = ?, completed_at = ?, updated_at = datetime('now')
-         WHERE id = ? AND user_id = ?`
-      ).run(nextTitle, nextDesc, nextDue, nextPriority, nextStatus, completedAt, target.id, userId);
+      await db
+        .prepare(
+          `UPDATE assignments
+           SET title = ?, description = ?, due_date = ?, priority = ?, status = ?, completed_at = ?, updated_at = datetime('now')
+           WHERE id = ? AND user_id = ?`
+        )
+        .run(nextTitle, nextDesc, nextDue, nextPriority, nextStatus, completedAt, target.id, userId);
 
-      const updated = db.prepare('SELECT * FROM assignments WHERE id = ?').get(target.id);
+      const updated = await db.prepare('SELECT * FROM assignments WHERE id = ?').get(target.id);
       return {
         ok: true,
         mutated: true,
@@ -243,12 +247,12 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
     case 'delete_assignment': {
       let target = null;
       if (args.assignment_id) {
-        target = db
+        target = await db
           .prepare('SELECT * FROM assignments WHERE id = ? AND user_id = ?')
           .get(Number(args.assignment_id), userId);
       } else if (args.title_match) {
         const pattern = `%${String(args.title_match).trim()}%`;
-        target = db
+        target = await db
           .prepare(
             `SELECT * FROM assignments WHERE user_id = ? AND (title LIKE ? OR subject LIKE ?) ORDER BY id DESC LIMIT 1`
           )
@@ -272,7 +276,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
         };
       }
 
-      db.prepare('DELETE FROM assignments WHERE id = ? AND user_id = ?').run(target.id, userId);
+      await db.prepare('DELETE FROM assignments WHERE id = ? AND user_id = ?').run(target.id, userId);
       return {
         ok: true,
         mutated: true,
@@ -281,10 +285,11 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
     }
 
     case 'list_assignments': {
-      const rows = db
-        .prepare('SELECT * FROM assignments WHERE user_id = ? ORDER BY status ASC, due_date ASC')
-        .all(userId)
-        .map(enrichAssignment);
+      const rows = (
+        await db
+          .prepare('SELECT * FROM assignments WHERE user_id = ? ORDER BY status ASC, due_date ASC')
+          .all(userId)
+      ).map(enrichAssignment);
 
       let filtered = rows;
       const filter = String(args.filter || 'all').toLowerCase();
@@ -324,9 +329,11 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
     }
 
     case 'calculate_attendance': {
-      const user = db.prepare('SELECT target_attendance FROM users WHERE id = ?').get(userId);
+      const user = await db.prepare('SELECT target_attendance FROM users WHERE id = ?').get(userId);
       const targetPct = Number(args.target_percentage || user?.target_attendance || 75);
-      const rows = db.prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC').all(userId);
+      const rows = await db
+        .prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC')
+        .all(userId);
 
       const enriched = rows.map((r) => calculateAttendanceMetrics(r, targetPct));
       let matched = enriched;
@@ -384,14 +391,16 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
       const location = String(args.location || '').trim();
       const description = String(args.description || '').trim();
 
-      const res = db
+      const res = await db
         .prepare(
           `INSERT INTO calendar_events (user_id, title, category, event_date, start_time, end_time, description, location)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(userId, title, category, eventDate, startTime, endTime, description, location);
 
-      const created = db.prepare('SELECT * FROM calendar_events WHERE id = ?').get(Number(res.lastInsertRowid));
+      const created = await db
+        .prepare('SELECT * FROM calendar_events WHERE id = ?')
+        .get(Number(res.lastInsertRowid));
       return {
         ok: true,
         mutated: true,
@@ -403,7 +412,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
       const requested = String(args.day_of_week || 'today').trim();
       const todayName = getDayName();
       if (requested.toLowerCase() === 'all') {
-        const rows = db
+        const rows = await db
           .prepare('SELECT * FROM timetable WHERE user_id = ? ORDER BY start_time ASC')
           .all(userId);
         return { ok: true, day: 'All Days', entries: rows };
@@ -418,7 +427,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
         return { ok: true, day: 'Sunday', entries: [], note: 'No scheduled classes on Sunday.' };
       }
 
-      const rows = db
+      const rows = await db
         .prepare('SELECT * FROM timetable WHERE user_id = ? AND day_of_week = ? ORDER BY start_time ASC')
         .all(userId, targetDay);
 
@@ -430,7 +439,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
       if (args.raw_text) {
         return { ok: true, async_notice_analysis: true, raw_text: String(args.raw_text) };
       }
-      let rows = db
+      let rows = await db
         .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC')
         .all(userId);
       if (args.category) {
@@ -454,7 +463,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
     }
 
     case 'get_academic_summary': {
-      const overview = computeDashboardData(db, userId);
+      const overview = await computeDashboardData(db, userId);
       return {
         ok: true,
         stats: overview.stats,
@@ -471,7 +480,7 @@ export function executeTool(db, userId, toolName, rawArgs = {}) {
 }
 
 async function executeToolAsync(db, userId, toolName, args) {
-  const syncResult = executeTool(db, userId, toolName, args);
+  const syncResult = await executeTool(db, userId, toolName, args);
   if (syncResult.async_required && toolName === 'create_study_plan') {
     const plan = await generateAndSaveStudyPlan(db, userId, {
       title: args.title,
@@ -549,8 +558,8 @@ function extractNaturalDateFromSentence(text) {
   return null;
 }
 
-function detectKnownSubject(db, userId, text) {
-  const rows = db.prepare('SELECT subject FROM attendance WHERE user_id = ?').all(userId);
+async function detectKnownSubject(db, userId, text) {
+  const rows = await db.prepare('SELECT subject FROM attendance WHERE user_id = ?').all(userId);
   const lower = text.toLowerCase();
   for (const r of rows) {
     if (lower.includes(r.subject.toLowerCase())) {
@@ -673,7 +682,7 @@ async function runDemoAgentTurn(db, userId, message) {
   // 3. Create assignment ("Add a Python assignment due Friday.")
   if (/\b(add|create|new|schedule)\b.*\b(assignment|homework|lab|project|task)\b/i.test(lower)) {
     const dueDate = extractNaturalDateFromSentence(message);
-    const detectedSubject = detectKnownSubject(db, userId, message);
+    const detectedSubject = await detectKnownSubject(db, userId, message);
     const priority = /\b(high|urgent|important)\b/i.test(lower)
       ? 'high'
       : /\blow\b/i.test(lower)
@@ -728,7 +737,7 @@ async function runDemoAgentTurn(db, userId, message) {
   if (/\b(attendance|classes|bunk|miss|75%|80%|85%|target)\b/i.test(lower)) {
     const pctMatch = lower.match(/(\d{2,3})\s*%/);
     const targetPct = pctMatch ? Math.min(99, Math.max(50, Number(pctMatch[1]))) : 75;
-    const subject = detectKnownSubject(db, userId, message);
+    const subject = await detectKnownSubject(db, userId, message);
 
     const res = await recordTool('calculate_attendance', {
       subject: subject || undefined,
@@ -781,7 +790,7 @@ async function runDemoAgentTurn(db, userId, message) {
 
   // 5. Study / Revision Plan ("Plan my study schedule for this week." / "Create a revision plan for mathematics.")
   if (/\b(study\s*plan|study\s*schedule|revision\s*plan|plan\s+my\s+study|plan\s+my\s+week|revision\s+for)\b/i.test(lower)) {
-    const focusSubject = detectKnownSubject(db, userId, message) || '';
+    const focusSubject = (await detectKnownSubject(db, userId, message)) || '';
     const hoursMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)/i);
     const dailyHours = hoursMatch ? Math.min(12, Math.max(1, Number(hoursMatch[1]))) : 3;
 
@@ -814,7 +823,7 @@ async function runDemoAgentTurn(db, userId, message) {
     const eventDate = extractNaturalDateFromSentence(message) || addDaysISO(getTodayISO(), 1);
     const startTime = parseTime12hTo24h(message) || '18:00';
     const endTime = addHourToHHMM(startTime, 60);
-    const subject = detectKnownSubject(db, userId, message);
+    const subject = await detectKnownSubject(db, userId, message);
     const category = /\bexam\b/i.test(lower)
       ? 'exam'
       : /\bstudy\s*session\b/i.test(lower)
@@ -861,7 +870,7 @@ async function runDemoAgentTurn(db, userId, message) {
     else if (/\btoday\b/i.test(lower)) dueFilter = 'today';
     else if (/\bthis week\b/i.test(lower)) dueFilter = 'this_week';
 
-    const subject = detectKnownSubject(db, userId, message) || undefined;
+    const subject = (await detectKnownSubject(db, userId, message)) || undefined;
     const res = await recordTool('list_assignments', { filter, due_filter: dueFilter, subject });
 
     if (res.count === 0) {
@@ -1079,7 +1088,7 @@ export async function processAgentMessage(db, user, conversationId, message) {
   let engineMode = 'gemini';
   let result;
 
-  const historyRows = db
+  const historyRows = await db
     .prepare('SELECT role, content FROM chat_messages WHERE conversation_id = ? ORDER BY id ASC')
     .all(conversationId);
 
@@ -1099,12 +1108,14 @@ export async function processAgentMessage(db, user, conversationId, message) {
   }
 
   // Save user message & assistant reply
-  db.prepare(
-    `INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
-     VALUES (?, ?, 'user', ?, ?)`
-  ).run(conversationId, user.id, message, engineMode);
+  await db
+    .prepare(
+      `INSERT INTO chat_messages (conversation_id, user_id, role, content, engine_mode)
+       VALUES (?, ?, 'user', ?, ?)`
+    )
+    .run(conversationId, user.id, message, engineMode);
 
-  const assistantInsert = db
+  const assistantInsert = await db
     .prepare(
       `INSERT INTO chat_messages (conversation_id, user_id, role, content, tool_calls_json, pending_action_json, engine_mode)
        VALUES (?, ?, 'assistant', ?, ?, ?, ?)`
@@ -1118,9 +1129,9 @@ export async function processAgentMessage(db, user, conversationId, message) {
       engineMode
     );
 
-  db.prepare(`UPDATE conversations SET updated_at = datetime('now') WHERE id = ?`).run(conversationId);
+  await db.prepare(`UPDATE conversations SET updated_at = datetime('now') WHERE id = ?`).run(conversationId);
 
-  const savedMessage = db
+  const savedMessage = await db
     .prepare('SELECT * FROM chat_messages WHERE id = ?')
     .get(Number(assistantInsert.lastInsertRowid));
 

@@ -3,13 +3,18 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "seed": "node src/db/seedCli.js"
+    "seed": "node src/db/seedCli.js",
+    "db:migrate": "node src/db/migrateToTurso.js"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
+    "@libsql/client": "^0.18.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
