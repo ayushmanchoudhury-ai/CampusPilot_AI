@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   BarChart3,
   BellRing,
@@ -45,10 +45,19 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
   engineMode,
-  geminiModel = 'gemini-2.5-flash',
+  geminiModel = 'gemini-3.5-flash-lite',
   pendingCount = 0,
   unreadNoticesCount = 0,
 }: SidebarProps) {
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   const handleSelect = (tab: NavTab) => {
     onSelectTab(tab);
     onCloseMobile();
@@ -62,10 +71,11 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => handleSelect('overview')}
+            aria-label="CampusPilot AI Home"
             className="flex items-center gap-3 text-left"
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 via-indigo-600 to-cyan-500 shadow-glow">
-              <GraduationCap className="h-5 w-5 text-white" />
+              <GraduationCap className="h-5 w-5 text-white" aria-hidden="true" />
             </div>
             <div>
               <div className="font-display text-base font-bold tracking-tight text-white">
@@ -77,15 +87,15 @@ export function Sidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
-            aria-label="Close navigation"
+            className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Close navigation menu"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Navigation Links */}
-        <nav className="space-y-1">
+        <nav aria-label="Primary navigation" className="space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -101,14 +111,16 @@ export function Sidebar({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelect(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                   isActive
                     ? 'bg-gradient-to-r from-violet-600/25 via-indigo-600/15 to-cyan-500/10 text-white shadow-[inset_0_0_0_1px_rgba(139,92,246,0.4)]'
-                    : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
+                    : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-3">
                   <Icon
+                    aria-hidden="true"
                     className={`h-4 w-4 transition-colors ${
                       isActive ? 'text-violet-400' : 'text-slate-400 group-hover:text-slate-200'
                     }`}
@@ -121,7 +133,10 @@ export function Sidebar({
                   </span>
                 )}
                 {!item.badge && dynamicCount > 0 && (
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                  <span
+                    aria-label={`${dynamicCount} ${item.id === 'assignments' ? 'pending' : 'unread'}`}
+                    className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200"
+                  >
                     {dynamicCount}
                   </span>
                 )}
@@ -132,19 +147,19 @@ export function Sidebar({
       </div>
 
       {/* Bottom Engine Status Card */}
-      <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+      <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5" aria-live="polite">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             AI Engine
           </span>
           {engineMode === 'unconfigured' ? (
             <span className="flex items-center gap-1.5 text-xs font-medium text-amber-400">
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
+              <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
               Setup Needed
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
               Online
             </span>
           )}
@@ -170,12 +185,24 @@ export function Sidebar({
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">{navContent}</aside>
+      <aside className="hidden w-64 shrink-0 lg:block" aria-label="Workspace sidebar">
+        {navContent}
+      </aside>
 
       {/* Mobile drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onCloseMobile} />
+        <div
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation menu"
+          className="fixed inset-0 z-50 flex lg:hidden"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
           <aside className="relative z-10 h-full w-72 max-w-[85vw]">{navContent}</aside>
         </div>
       )}

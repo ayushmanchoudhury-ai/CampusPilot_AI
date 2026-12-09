@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { enrichAssignment } from '../services/academicService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -73,9 +74,10 @@ router.post(
 
 router.put(
   '/:id',
+  validateIdParam('id', 'assignment'),
   validateBody(updateAssignmentSchema),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM assignments WHERE id = ? AND user_id = ?')
@@ -116,8 +118,9 @@ router.put(
 
 router.patch(
   '/:id/toggle',
+  validateIdParam('id', 'assignment'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM assignments WHERE id = ? AND user_id = ?')
@@ -143,8 +146,9 @@ router.patch(
 
 router.delete(
   '/:id',
+  validateIdParam('id', 'assignment'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const result = await db
       .prepare('DELETE FROM assignments WHERE id = ? AND user_id = ?')

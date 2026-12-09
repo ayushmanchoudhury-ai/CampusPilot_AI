@@ -4,9 +4,11 @@ import { config } from '../config.js';
 import { getDb } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { aiRateLimiter } from '../middleware/rateLimit.js';
 import { executeTool, processAgentMessage, TOOL_DECLARATIONS } from '../services/aiAgentService.js';
 import { getAiEngineMode, isGeminiConfigured } from '../services/geminiClient.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { safeJsonParse, validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -57,8 +59,8 @@ router.get(
 
     const messages = rawMessages.map((m) => ({
       ...m,
-      tool_calls: m.tool_calls_json ? JSON.parse(m.tool_calls_json) : [],
-      pending_action: m.pending_action_json ? JSON.parse(m.pending_action_json) : null,
+      tool_calls: safeJsonParse(m.tool_calls_json, []),
+      pending_action: safeJsonParse(m.pending_action_json, null),
     }));
 
     return res.json({
@@ -87,7 +89,7 @@ router.post(
   })
 );
 
-router.post('/chat', validateBody(chatSchema), async (req, res) => {
+router.post('/chat', aiRateLimiter, validateBody(chatSchema), async (req, res) => {
   try {
     const db = await getDb();
     let conversationId = req.validated.conversationId;
@@ -144,7 +146,10 @@ router.post(
       return res.status(404).json({ error: 'Pending confirmation action not found.' });
     }
 
-    const pending = JSON.parse(msg.pending_action_json);
+    const pending = safeJsonParse(msg.pending_action_json, null);
+    if (!pending) {
+      return res.status(400).json({ error: 'Malformed pending confirmation action.' });
+    }
 
     // Clear pending_action on original message so it cannot be re-executed twice
     await db.prepare('UPDATE chat_messages SET pending_action_json = NULL WHERE id = ?').run(msg.id);
@@ -216,8 +221,9 @@ router.post(
 
 router.delete(
   '/conversations/:id/messages',
+  validateIdParam('id', 'conversation'),
   asyncHandler(async (req, res) => {
-    const convId = Number(req.params.id);
+    const convId = req.parsedIds.id;
     const db = await getDb();
     const conv = await db
       .prepare('SELECT id FROM conversations WHERE id = ? AND user_id = ?')

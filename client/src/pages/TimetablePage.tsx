@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Clock, Edit3, MapPin, Plus, Radio, Trash2, User } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -39,7 +39,7 @@ export function TimetablePage({ onRefreshDashboard, onNotify }: TimetablePagePro
   const [classroom, setClassroom] = useState('');
   const [facultyName, setFacultyName] = useState('');
 
-  const loadTimetable = async () => {
+  const loadTimetable = useCallback(async () => {
     try {
       setLoading(true);
       const data = await apiRequest<{
@@ -57,12 +57,11 @@ export function TimetablePage({ onRefreshDashboard, onNotify }: TimetablePagePro
     } finally {
       setLoading(false);
     }
-  };
+  }, [onNotify]);
 
   useEffect(() => {
     loadTimetable();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadTimetable]);
 
   const openCreate = (day: TimetableEntry['day_of_week'] = 'Monday') => {
     setEditing(null);
@@ -248,10 +247,11 @@ export function TimetablePage({ onRefreshDashboard, onNotify }: TimetablePagePro
                   <button
                     type="button"
                     onClick={() => openCreate(day)}
+                    aria-label={`Add class on ${day}`}
                     className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
                     title={`Add class on ${day}`}
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
 

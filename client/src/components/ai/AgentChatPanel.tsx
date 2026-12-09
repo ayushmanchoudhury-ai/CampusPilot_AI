@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -131,7 +131,7 @@ export function AgentChatPanel({
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [engineMode, setEngineMode] = useState<AiEngineMode>('unconfigured');
-  const [geminiModel, setGeminiModel] = useState<string>('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState<string>('gemini-3.5-flash-lite');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -140,34 +140,36 @@ export function AgentChatPanel({
 
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const loadConversations = async (convId?: number) => {
-    try {
-      setLoadingHistory(true);
-      const query = convId ? `?conversationId=${convId}` : '';
-      const data = await apiRequest<{
-        conversations: Conversation[];
-        activeConversationId: number;
-        messages: ChatMessage[];
-        engineMode: AiEngineMode;
-        geminiModel?: string;
-      }>(`/ai/conversations${query}`);
-      setConversations(data.conversations);
-      setActiveConvId(data.activeConversationId);
-      setMessages(data.messages);
-      setEngineMode(data.engineMode);
-      if (data.geminiModel) setGeminiModel(data.geminiModel);
-      onEngineModeDetected?.(data.engineMode);
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
+  const loadConversations = useCallback(
+    async (convId?: number) => {
+      try {
+        setLoadingHistory(true);
+        const query = convId ? `?conversationId=${convId}` : '';
+        const data = await apiRequest<{
+          conversations: Conversation[];
+          activeConversationId: number;
+          messages: ChatMessage[];
+          engineMode: AiEngineMode;
+          geminiModel?: string;
+        }>(`/ai/conversations${query}`);
+        setConversations(data.conversations);
+        setActiveConvId(data.activeConversationId);
+        setMessages(data.messages);
+        setEngineMode(data.engineMode);
+        if (data.geminiModel) setGeminiModel(data.geminiModel);
+        onEngineModeDetected?.(data.engineMode);
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+      } finally {
+        setLoadingHistory(false);
+      }
+    },
+    [onEngineModeDetected, onNotify]
+  );
 
   useEffect(() => {
     loadConversations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadConversations]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -280,15 +282,17 @@ export function AgentChatPanel({
   };
 
   return (
-    <div className={`flex flex-col glass-surface rounded-2xl overflow-hidden ${compact ? 'h-[540px]' : 'h-[calc(100vh-11rem)] min-h-[580px]'}`}>
+    <div
+      className={`flex w-full min-w-0 flex-col overflow-hidden glass-surface rounded-2xl ${compact ? 'h-[540px]' : 'h-[calc(100vh-11rem)] min-h-[580px]'}`}
+    >
       {/* Agent Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-cyan-500 shadow-glow">
-            <Bot className="h-5 w-5 text-white" />
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-cyan-500 shadow-glow">
+            <Bot className="h-5 w-5 text-white" aria-hidden="true" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-sm font-semibold text-white">CampusPilot AI Agent</h2>
               <Badge
                 variant={
@@ -312,9 +316,10 @@ export function AgentChatPanel({
         <div className="flex items-center gap-2">
           {conversations.length > 1 && (
             <select
+              aria-label="Select conversation"
               value={activeConvId || ''}
               onChange={(e) => loadConversations(Number(e.target.value))}
-              className="rounded-xl border border-white/10 bg-[#0b1021] px-2.5 py-1.5 text-xs text-slate-200 focus:border-violet-500 focus:outline-none"
+              className="max-w-[160px] rounded-xl border border-white/10 bg-[#0b1021] px-2.5 py-1.5 text-xs text-slate-200 focus:border-violet-500 focus:outline-none"
             >
               {conversations.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -344,7 +349,7 @@ export function AgentChatPanel({
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+      <div className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 sm:p-5">
         {loadingHistory ? (
           <div className="flex h-full items-center justify-center text-sm text-slate-400">
             Loading conversation history...
@@ -383,9 +388,9 @@ export function AgentChatPanel({
                   {isUser ? <UserIcon className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
                 </div>
 
-                <div className={`max-w-[85%] space-y-2 ${isUser ? 'items-end text-right' : ''}`}>
+                <div className={`min-w-0 max-w-[85%] space-y-2 ${isUser ? 'items-end text-right' : ''}`}>
                   <div
-                    className={`rounded-2xl px-4 py-3 text-left ${
+                    className={`break-words rounded-2xl px-4 py-3 text-left ${
                       isUser
                         ? 'bg-gradient-to-br from-violet-600/35 to-indigo-600/30 border border-violet-500/35 text-slate-100'
                         : 'bg-white/[0.04] border border-white/10 text-slate-200'
@@ -454,7 +459,7 @@ export function AgentChatPanel({
 
         {/* Typing indicator */}
         {sending && (
-          <div className="flex items-start gap-3">
+          <div role="status" aria-live="polite" className="flex items-start gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-violet-500/35 bg-violet-600/20 text-violet-300">
               <Bot className="h-4 w-4" />
             </div>
@@ -475,7 +480,10 @@ export function AgentChatPanel({
 
         {/* API Failure Banner */}
         {apiError && (
-          <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-100">
+          <div
+            role="alert"
+            className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-100"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -502,7 +510,7 @@ export function AgentChatPanel({
       </div>
 
       {/* Suggested Prompts */}
-      <div className="border-t border-white/10 bg-white/[0.02] px-4 py-2.5">
+      <div className="min-w-0 w-full overflow-hidden border-t border-white/10 bg-white/[0.02] px-4 py-2.5">
         <div className="flex gap-2 overflow-x-auto pb-1">
           {SUGGESTED_PROMPTS.map((prompt) => (
             <button
@@ -526,12 +534,16 @@ export function AgentChatPanel({
         }}
         className="flex items-center gap-2.5 border-t border-white/10 bg-[#070b17]/80 p-3.5"
       >
+        <label htmlFor="ai-chat-input" className="sr-only">
+          Ask CampusPilot AI Agent
+        </label>
         <input
+          id="ai-chat-input"
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder='Ask CampusPilot AI (e.g., "Add a Python assignment due Friday")...'
-          className="flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-violet-500/60 focus:bg-white/[0.07] focus:outline-none"
+          className="flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-white placeholder-slate-400 transition focus:border-violet-500/60 focus:bg-white/[0.07] focus:outline-none"
         />
         <button
           type="submit"

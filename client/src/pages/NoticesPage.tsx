@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -46,7 +46,7 @@ export function NoticesPage({ onRefreshDashboard, onNotify }: NoticesPageProps) 
   const [noticeCategory, setNoticeCategory] = useState<Notice['category']>('Academic');
   const [isImportant, setIsImportant] = useState(false);
 
-  const loadNotices = async () => {
+  const loadNotices = useCallback(async () => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -59,12 +59,11 @@ export function NoticesPage({ onRefreshDashboard, onNotify }: NoticesPageProps) 
     } finally {
       setLoading(false);
     }
-  };
+  }, [category, search, onNotify]);
 
   useEffect(() => {
     loadNotices();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category]);
+  }, [loadNotices]);
 
   const handleAnalyzeText = async (textToAnalyze: string, noticeId?: number) => {
     if (!textToAnalyze.trim()) return;
@@ -207,16 +206,17 @@ export function NoticesPage({ onRefreshDashboard, onNotify }: NoticesPageProps) 
         {/* Left: Notice Board */}
         <div className="space-y-4 xl:col-span-7">
           <GlassCard padding="p-3.5" className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter notices by category">
               {CATEGORIES.map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setCategory(c)}
+                  aria-pressed={category === c}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     category === c
                       ? 'border border-violet-500/40 bg-violet-600/25 text-white'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
                   }`}
                 >
                   {c}
@@ -224,13 +224,20 @@ export function NoticesPage({ onRefreshDashboard, onNotify }: NoticesPageProps) 
               ))}
             </div>
             <div className="relative w-full sm:w-52">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+              <label htmlFor="notices-search" className="sr-only">
+                Search campus notices
+              </label>
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              />
               <input
-                type="text"
+                id="notices-search"
+                type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search notices..."
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white focus:border-violet-500 focus:outline-none"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
               />
             </div>
           </GlassCard>
@@ -273,24 +280,31 @@ export function NoticesPage({ onRefreshDashboard, onNotify }: NoticesPageProps) 
                       <button
                         type="button"
                         onClick={() => toggleRead(n.id)}
+                        aria-label={n.is_read ? `Mark "${n.title}" unread` : `Mark "${n.title}" read`}
                         className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
                         title={n.is_read ? 'Mark unread' : 'Mark read'}
                       >
-                        {n.is_read ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {n.is_read ? (
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => openEdit(n)}
+                        aria-label={`Edit notice "${n.title}"`}
                         className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(n)}
+                        aria-label={`Delete notice "${n.title}"`}
                         className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>

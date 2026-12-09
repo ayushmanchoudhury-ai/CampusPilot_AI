@@ -28,7 +28,7 @@ export function AnalyticsPage({ dashboard }: { dashboard: DashboardData | null }
       <div>
         <h2 className="font-display text-xl font-bold text-white">Academic Analytics</h2>
         <p className="text-xs text-slate-400">
-          Every chart and score below is computed directly from your persisted SQLite academic records.
+          Every chart and score below is computed directly from your persisted academic database records.
         </p>
       </div>
 
@@ -94,8 +94,8 @@ export function AnalyticsPage({ dashboard }: { dashboard: DashboardData | null }
             Subject Attendance & 75% Threshold
           </h3>
           <p className="mb-4 text-xs text-slate-400">Actual present/total ratio per subject</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-64 min-w-0 overflow-hidden" role="img" aria-label="Bar chart showing subject-wise attendance compared to 75% target">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={analytics.attendanceChart}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis dataKey="subject" stroke="#94a3b8" fontSize={11} />
@@ -127,8 +127,8 @@ export function AnalyticsPage({ dashboard }: { dashboard: DashboardData | null }
             Weekly Study Hours Trend
           </h3>
           <p className="mb-4 text-xs text-slate-400">Planned vs completed study hours by day</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-64 min-w-0 overflow-hidden" role="img" aria-label="Area chart comparing planned and completed weekly study hours">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart data={analytics.studyHoursByDay}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis dataKey="day" stroke="#94a3b8" fontSize={11} />
@@ -168,8 +168,8 @@ export function AnalyticsPage({ dashboard }: { dashboard: DashboardData | null }
             Subject-wise Study Allocation
           </h3>
           <p className="mb-4 text-xs text-slate-400">Hours scheduled vs completed across subjects</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-64 min-w-0 overflow-hidden" role="img" aria-label="Horizontal bar chart showing planned versus completed study hours per subject">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={analytics.subjectStudyDistribution} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis type="number" stroke="#94a3b8" fontSize={11} unit="h" />
@@ -195,8 +195,8 @@ export function AnalyticsPage({ dashboard }: { dashboard: DashboardData | null }
             Assignments by Priority & Status
           </h3>
           <p className="mb-4 text-xs text-slate-400">Pending vs completed workload distribution</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-64 min-w-0 overflow-hidden" role="img" aria-label="Bar chart showing pending versus completed assignments by priority level">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={analytics.priorityBreakdown}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis dataKey="priority" stroke="#94a3b8" fontSize={11} />

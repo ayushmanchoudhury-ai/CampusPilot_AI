@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { getDb } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { aiRateLimiter } from '../middleware/rateLimit.js';
 import { analyzeNoticeText } from '../services/academicService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getTodayISO } from '../utils/dateUtils.js';
+import { safeJsonParse, validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -50,7 +52,7 @@ router.get(
       ...n,
       is_important: Boolean(n.is_important),
       is_read: Boolean(n.is_read),
-      ai_summary: n.ai_summary_json ? JSON.parse(n.ai_summary_json) : null,
+      ai_summary: safeJsonParse(n.ai_summary_json, null),
     }));
 
     return res.json({ notices: parsed });
@@ -86,9 +88,10 @@ router.post(
 
 router.put(
   '/:id',
+  validateIdParam('id', 'notice'),
   validateBody(noticeSchema),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?')
@@ -120,7 +123,7 @@ router.put(
         ...updated,
         is_important: Boolean(updated.is_important),
         is_read: Boolean(updated.is_read),
-        ai_summary: updated.ai_summary_json ? JSON.parse(updated.ai_summary_json) : null,
+        ai_summary: safeJsonParse(updated.ai_summary_json, null),
       },
     });
   })
@@ -128,8 +131,9 @@ router.put(
 
 router.patch(
   '/:id/read',
+  validateIdParam('id', 'notice'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM notices WHERE id = ? AND user_id = ?')
@@ -147,7 +151,7 @@ router.patch(
   })
 );
 
-router.post('/analyze', validateBody(analyzeSchema), async (req, res) => {
+router.post('/analyze', aiRateLimiter, validateBody(analyzeSchema), async (req, res) => {
   try {
     const analysis = await analyzeNoticeText(req.validated.text);
     if (req.validated.noticeId) {
@@ -170,8 +174,9 @@ router.post('/analyze', validateBody(analyzeSchema), async (req, res) => {
 
 router.delete(
   '/:id',
+  validateIdParam('id', 'notice'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const result = await db
       .prepare('DELETE FROM notices WHERE id = ? AND user_id = ?')

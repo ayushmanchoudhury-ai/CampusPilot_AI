@@ -126,16 +126,61 @@ export function enrichTimetableToday(rows) {
 }
 
 export async function computeDashboardData(db, userId) {
-  const user = await db
-    .prepare('SELECT id, name, target_attendance, daily_study_goal FROM users WHERE id = ?')
-    .get(userId);
   const today = getTodayISO();
   const todayDayName = getDayName();
+  const weekDates = getWeekDatesMondayToSaturday();
+  const weekStart = weekDates[0].date;
+  const weekEnd = addDaysISO(weekDates[weekDates.length - 1].date, 1);
+
+  const [
+    user,
+    rawAttendance,
+    rawAssignments,
+    upcomingExams,
+    upcomingEvents,
+    sessions,
+    rawTodayClasses,
+    recentNotices,
+    unreadRow,
+  ] = await Promise.all([
+    db
+      .prepare('SELECT id, name, target_attendance, daily_study_goal FROM users WHERE id = ?')
+      .get(userId),
+    db
+      .prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC')
+      .all(userId),
+    db
+      .prepare('SELECT * FROM assignments WHERE user_id = ? ORDER BY status ASC, due_date ASC')
+      .all(userId),
+    db
+      .prepare(
+        `SELECT * FROM calendar_events WHERE user_id = ? AND category = 'exam' AND event_date >= ? ORDER BY event_date ASC, start_time ASC`
+      )
+      .all(userId, today),
+    db
+      .prepare(
+        `SELECT * FROM calendar_events WHERE user_id = ? AND event_date >= ? ORDER BY event_date ASC, start_time ASC LIMIT 8`
+      )
+      .all(userId, today),
+    db
+      .prepare(
+        `SELECT * FROM study_sessions WHERE user_id = ? AND session_date >= ? AND session_date <= ? ORDER BY session_date ASC, start_time ASC`
+      )
+      .all(userId, weekStart, weekEnd),
+    todayDayName === 'Sunday'
+      ? Promise.resolve([])
+      : db
+          .prepare('SELECT * FROM timetable WHERE user_id = ? AND day_of_week = ? ORDER BY start_time ASC')
+          .all(userId, todayDayName),
+    db
+      .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC LIMIT 5')
+      .all(userId),
+    db
+      .prepare('SELECT COUNT(*) as cnt FROM notices WHERE user_id = ? AND is_read = 0')
+      .get(userId),
+  ]);
 
   // Attendance
-  const rawAttendance = await db
-    .prepare('SELECT * FROM attendance WHERE user_id = ? ORDER BY subject ASC')
-    .all(userId);
   const attendance = rawAttendance.map((r) => calculateAttendanceMetrics(r, user?.target_attendance || 75));
   const totalClassesSum = attendance.reduce((acc, r) => acc + r.total_classes, 0);
   const presentClassesSum = attendance.reduce((acc, r) => acc + r.present_classes, 0);
@@ -143,9 +188,6 @@ export async function computeDashboardData(db, userId) {
     totalClassesSum > 0 ? Number(((presentClassesSum / totalClassesSum) * 100).toFixed(1)) : 100;
 
   // Assignments
-  const rawAssignments = await db
-    .prepare('SELECT * FROM assignments WHERE user_id = ? ORDER BY status ASC, due_date ASC')
-    .all(userId);
   const assignments = rawAssignments.map(enrichAssignment);
   const pendingAssignments = assignments.filter((a) => a.status === 'pending');
   const completedAssignments = assignments.filter((a) => a.status === 'completed');
@@ -153,30 +195,7 @@ export async function computeDashboardData(db, userId) {
   const completionRate =
     assignments.length > 0 ? Math.round((completedAssignments.length / assignments.length) * 100) : 100;
 
-  // Calendar & Exams
-  const upcomingExams = await db
-    .prepare(
-      `SELECT * FROM calendar_events WHERE user_id = ? AND category = 'exam' AND event_date >= ? ORDER BY event_date ASC, start_time ASC`
-    )
-    .all(userId, today);
-
-  const upcomingEvents = await db
-    .prepare(
-      `SELECT * FROM calendar_events WHERE user_id = ? AND event_date >= ? ORDER BY event_date ASC, start_time ASC LIMIT 8`
-    )
-    .all(userId, today);
-
   // Study sessions (this week)
-  const weekDates = getWeekDatesMondayToSaturday();
-  const weekStart = weekDates[0].date;
-  const weekEnd = addDaysISO(weekDates[weekDates.length - 1].date, 1);
-
-  const sessions = await db
-    .prepare(
-      `SELECT * FROM study_sessions WHERE user_id = ? AND session_date >= ? AND session_date <= ? ORDER BY session_date ASC, start_time ASC`
-    )
-    .all(userId, weekStart, weekEnd);
-
   const studySessionsNonBreak = sessions.filter((s) => s.session_type !== 'break');
   const completedStudyMinutes = studySessionsNonBreak
     .filter((s) => s.completed === 1)
@@ -189,21 +208,9 @@ export async function computeDashboardData(db, userId) {
   const plannedWeeklyHours = Number((plannedStudyMinutes / 60).toFixed(1));
 
   // Today's timetable
-  const rawTodayClasses =
-    todayDayName === 'Sunday'
-      ? []
-      : await db
-          .prepare('SELECT * FROM timetable WHERE user_id = ? AND day_of_week = ? ORDER BY start_time ASC')
-          .all(userId, todayDayName);
   const todayTimetable = enrichTimetableToday(rawTodayClasses);
 
   // Notices
-  const recentNotices = await db
-    .prepare('SELECT * FROM notices WHERE user_id = ? ORDER BY is_important DESC, posted_date DESC LIMIT 5')
-    .all(userId);
-  const unreadRow = await db
-    .prepare('SELECT COUNT(*) as cnt FROM notices WHERE user_id = ? AND is_read = 0')
-    .get(userId);
   const unreadNoticesCount = Number(unreadRow?.cnt || 0);
 
   // Deterministic Productivity Score (0-100) from real metrics

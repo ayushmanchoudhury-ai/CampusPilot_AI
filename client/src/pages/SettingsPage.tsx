@@ -16,7 +16,7 @@ interface SettingsPageProps {
 
 export function SettingsPage({
   engineMode,
-  geminiModel = 'gemini-2.5-flash',
+  geminiModel = 'gemini-3.5-flash-lite',
   onRefreshDashboard,
   onNotify,
 }: SettingsPageProps) {
@@ -91,8 +91,11 @@ export function SettingsPage({
           <form onSubmit={handleSave} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Full Name</label>
+                <label htmlFor="settings-name" className="mb-1 block text-xs text-slate-300">
+                  Full Name
+                </label>
                 <input
+                  id="settings-name"
                   type="text"
                   required
                   value={name}
@@ -101,8 +104,11 @@ export function SettingsPage({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Email Address</label>
+                <label htmlFor="settings-email" className="mb-1 block text-xs text-slate-300">
+                  Email Address
+                </label>
                 <input
+                  id="settings-email"
                   type="email"
                   disabled
                   value={user.email}
@@ -113,8 +119,11 @@ export function SettingsPage({
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-300">University</label>
+                <label htmlFor="settings-university" className="mb-1 block text-xs text-slate-300">
+                  University
+                </label>
                 <input
+                  id="settings-university"
                   type="text"
                   required
                   value={university}
@@ -123,8 +132,11 @@ export function SettingsPage({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Major</label>
+                <label htmlFor="settings-major" className="mb-1 block text-xs text-slate-300">
+                  Major
+                </label>
                 <input
+                  id="settings-major"
                   type="text"
                   required
                   value={major}
@@ -133,8 +145,11 @@ export function SettingsPage({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Semester</label>
+                <label htmlFor="settings-semester" className="mb-1 block text-xs text-slate-300">
+                  Semester
+                </label>
                 <input
+                  id="settings-semester"
                   type="text"
                   required
                   value={semester}
@@ -146,8 +161,11 @@ export function SettingsPage({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Default Target Attendance (%)</label>
+                <label htmlFor="settings-target-attendance" className="mb-1 block text-xs text-slate-300">
+                  Default Target Attendance (%)
+                </label>
                 <input
+                  id="settings-target-attendance"
                   type="number"
                   min={50}
                   max={100}
@@ -157,8 +175,11 @@ export function SettingsPage({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-300">Daily Study Goal (hours)</label>
+                <label htmlFor="settings-study-goal" className="mb-1 block text-xs text-slate-300">
+                  Daily Study Goal (hours)
+                </label>
                 <input
+                  id="settings-study-goal"
                   type="number"
                   min={0.5}
                   max={16}
@@ -215,7 +236,7 @@ export function SettingsPage({
               Session & Demo Controls
             </div>
             <p className="mt-2 text-xs text-slate-400">
-              Your academic data is persisted in SQLite and strictly isolated to your authenticated user account.
+              Your academic data is persisted in the database and strictly isolated to your authenticated user account.
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5">
               {isDemoUser && (

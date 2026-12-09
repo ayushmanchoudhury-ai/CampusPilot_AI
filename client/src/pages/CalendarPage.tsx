@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, MapPin, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -45,7 +45,7 @@ export function CalendarPage({ onRefreshDashboard, onNotify }: CalendarPageProps
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
 
-  const loadCalendar = async () => {
+  const loadCalendar = useCallback(async () => {
     try {
       setLoading(true);
       const data = await apiRequest<{ combined: CalendarEvent[] }>('/calendar');
@@ -55,12 +55,11 @@ export function CalendarPage({ onRefreshDashboard, onNotify }: CalendarPageProps
     } finally {
       setLoading(false);
     }
-  };
+  }, [onNotify]);
 
   useEffect(() => {
     loadCalendar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadCalendar]);
 
   const openCreate = (dateStr = selectedDate) => {
     setEditing(null);
@@ -228,6 +227,8 @@ export function CalendarPage({ onRefreshDashboard, onNotify }: CalendarPageProps
                   key={iso}
                   type="button"
                   onClick={() => setSelectedDate(iso)}
+                  aria-label={`${iso}, ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
+                  aria-pressed={isSelected}
                   className={`flex h-20 flex-col justify-between rounded-xl border p-2 text-left transition ${
                     isSelected
                       ? 'border-violet-500 bg-violet-500/15'

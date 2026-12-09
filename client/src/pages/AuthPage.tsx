@@ -117,9 +117,15 @@ export function AuthPage() {
           transition={{ delay: 0.08 }}
           className="glass-surface rounded-3xl border border-white/15 p-6 sm:p-8 lg:col-span-6"
         >
-          <div className="mb-6 flex rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          <div
+            role="tablist"
+            aria-label="Authentication mode"
+            className="mb-6 flex rounded-xl border border-white/10 bg-white/[0.03] p-1"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
               onClick={() => {
                 setMode('login');
                 setError('');
@@ -127,13 +133,15 @@ export function AuthPage() {
               className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
                 mode === 'login'
                   ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Student Sign In
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
               onClick={() => {
                 setMode('register');
                 setError('');
@@ -141,7 +149,7 @@ export function AuthPage() {
               className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
                 mode === 'register'
                   ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Create Account
@@ -149,7 +157,11 @@ export function AuthPage() {
           </div>
 
           {error && (
-            <div className="mb-4 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="mb-4 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+            >
               {error}
             </div>
           )}
@@ -157,48 +169,69 @@ export function AuthPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">Full Name</label>
+                <label htmlFor="auth-full-name" className="mb-1.5 block text-xs font-medium text-slate-300">
+                  Full Name
+                </label>
                 <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <User
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  />
                   <input
+                    id="auth-full-name"
                     type="text"
                     required
+                    autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Alex Rivera"
-                    className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
+                    className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Student Email</label>
+              <label htmlFor="auth-email" className="mb-1.5 block text-xs font-medium text-slate-300">
+                Student Email
+              </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <Mail
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
                 <input
+                  id="auth-email"
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="alex.rivera@campuspilot.edu"
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+              <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-slate-300">
+                Password
+              </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <Lock
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
                 <input
+                  id="auth-password"
                   type="password"
                   required
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -206,8 +239,11 @@ export function AuthPage() {
             {mode === 'register' && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">University</label>
+                  <label htmlFor="auth-university" className="mb-1.5 block text-xs font-medium text-slate-300">
+                    University
+                  </label>
                   <input
+                    id="auth-university"
                     type="text"
                     value={university}
                     onChange={(e) => setUniversity(e.target.value)}
@@ -215,15 +251,21 @@ export function AuthPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">Major & Semester</label>
+                  <label htmlFor="auth-major" className="mb-1.5 block text-xs font-medium text-slate-300">
+                    Major & Semester
+                  </label>
                   <div className="flex gap-2">
                     <input
+                      id="auth-major"
+                      aria-label="Major"
                       type="text"
                       value={major}
                       onChange={(e) => setMajor(e.target.value)}
                       className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                     />
                     <input
+                      id="auth-semester"
+                      aria-label="Semester"
                       type="text"
                       value={semester}
                       onChange={(e) => setSemester(e.target.value)}

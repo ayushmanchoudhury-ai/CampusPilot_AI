@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { assertJwtSecret, config } from './config.js';
 import { getDb, isTursoConfigured } from './db/database.js';
 import { ensureDemoUser } from './db/seed.js';
+import { apiRateLimiter } from './middleware/rateLimit.js';
 import aiRoutes from './routes/aiRoutes.js';
 import assignmentRoutes from './routes/assignmentRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
@@ -23,6 +24,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 let demoEnsured = false;
 let demoEnsurePromise = null;
@@ -65,6 +68,14 @@ const allowedOrigins = config.clientOrigin
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
+const vercelDeploymentHosts = [
+  process.env.VERCEL_URL,
+  process.env.VERCEL_BRANCH_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL,
+]
+  .filter(Boolean)
+  .map((host) => `https://${String(host).trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')}`);
+
 app.use(
   cors((req, callback) => {
     const origin = req.headers.origin;
@@ -75,17 +86,16 @@ app.use(
         host &&
         (normalized === `https://${host}` || normalized === `http://${host}`)
     );
-    const isVercelDeployment = Boolean(
-      process.env.VERCEL && normalized.startsWith('https://') && normalized.endsWith('.vercel.app')
-    );
+    const isLocalOrigin =
+      !process.env.VERCEL &&
+      (normalized.startsWith('http://localhost:') || normalized.startsWith('http://127.0.0.1:'));
 
     if (
       !origin ||
       isSameHost ||
-      isVercelDeployment ||
+      vercelDeploymentHosts.includes(normalized) ||
       allowedOrigins.includes(normalized) ||
-      normalized.startsWith('http://localhost:') ||
-      normalized.startsWith('http://127.0.0.1:')
+      isLocalOrigin
     ) {
       return callback(null, { origin: true, credentials: true });
     }
@@ -98,6 +108,7 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+app.use('/api', apiRateLimiter);
 
 // Ensure database & schema are initialized before handling any /api route
 app.use('/api', async (_req, _res, next) => {
@@ -138,6 +149,10 @@ app.use('/api/study-plans', studyPlanRoutes);
 app.use('/api/notices', noticeRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/ai', aiRoutes);
+
+app.use('/api/*', (_req, res) => {
+  return res.status(404).json({ error: 'API endpoint not found.', code: 'API_NOT_FOUND' });
+});
 
 // Serve built frontend locally in single-server production mode (Vercel CDN serves client/dist directly)
 if (!process.env.VERCEL) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Edit3, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -31,7 +31,7 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
   const [status, setStatus] = useState<'pending' | 'completed'>('pending');
   const [description, setDescription] = useState('');
 
-  const loadAssignments = async () => {
+  const loadAssignments = useCallback(async () => {
     try {
       setLoading(true);
       const data = await apiRequest<{ assignments: Assignment[] }>(`/assignments?filter=${filter}`);
@@ -41,12 +41,11 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
     } finally {
       setLoading(false);
     }
-  };
+  }, [filter, onNotify]);
 
   useEffect(() => {
     loadAssignments();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, [loadAssignments]);
 
   const openCreateModal = () => {
     setEditing(null);
@@ -160,16 +159,17 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
 
       {/* Filters & Search */}
       <GlassCard padding="p-3.5" className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter assignments">
           {FILTERS.map((f) => (
             <button
               key={f}
               type="button"
               onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
               className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
                 filter === f
                   ? 'bg-violet-600/30 text-white border border-violet-500/40'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
               }`}
             >
               {f}
@@ -178,20 +178,27 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+          <label htmlFor="assignments-search" className="sr-only">
+            Filter assignments by title or subject
+          </label>
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+          />
           <input
-            type="text"
+            id="assignments-search"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by title or subject..."
-            className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
           />
         </div>
       </GlassCard>
 
       {/* Assignment Cards */}
       {loading ? (
-        <div className="grid gap-3">
+        <div role="status" aria-busy="true" aria-label="Loading assignments" className="grid gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="glass-surface h-20 animate-pulse rounded-2xl" />
           ))}
@@ -199,7 +206,7 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
       ) : visible.length === 0 ? (
         <GlassCard className="py-12 text-center">
           <p className="text-sm font-medium text-slate-300">No assignments match this filter.</p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-slate-400">
             Create one above or ask the AI Agent: &quot;Add a Python assignment due Friday.&quot;
           </p>
         </GlassCard>
@@ -217,9 +224,14 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
                         ? 'border-emerald-500 bg-emerald-500 text-white'
                         : 'border-slate-500 hover:border-violet-400'
                     }`}
-                    aria-label="Toggle completion"
+                    aria-label={
+                      item.status === 'completed'
+                        ? `Mark "${item.title}" as pending`
+                        : `Mark "${item.title}" as completed`
+                    }
+                    aria-pressed={item.status === 'completed'}
                   >
-                    {item.status === 'completed' && <Check className="h-3.5 w-3.5" />}
+                    {item.status === 'completed' && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                   </button>
 
                   <div>
@@ -262,7 +274,7 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
                     {item.description && (
                       <p className="mt-1.5 text-xs text-slate-400">{item.description}</p>
                     )}
-                    <p className="mt-1 font-mono text-[11px] text-slate-500">Due: {item.due_date}</p>
+                    <p className="mt-1 font-mono text-[11px] text-slate-400">Due: {item.due_date}</p>
                   </div>
                 </div>
 
@@ -271,17 +283,17 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
                     type="button"
                     onClick={() => openEditModal(item)}
                     className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
-                    aria-label="Edit assignment"
+                    aria-label={`Edit assignment "${item.title}"`}
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(item)}
                     className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
-                    aria-label="Delete assignment"
+                    aria-label={`Delete assignment "${item.title}"`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -298,31 +310,40 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">Title</label>
+            <label htmlFor="assign-title" className="mb-1 block text-xs font-medium text-slate-300">
+              Title
+            </label>
             <input
+              id="assign-title"
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Graph Algorithms Lab Report"
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Subject</label>
+              <label htmlFor="assign-subject" className="mb-1 block text-xs font-medium text-slate-300">
+                Subject
+              </label>
               <input
+                id="assign-subject"
                 type="text"
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="e.g., Data Structures"
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Due Date</label>
+              <label htmlFor="assign-due" className="mb-1 block text-xs font-medium text-slate-300">
+                Due Date
+              </label>
               <input
+                id="assign-due"
                 type="date"
                 required
                 value={dueDate}
@@ -333,8 +354,11 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Priority</label>
+              <label htmlFor="assign-priority" className="mb-1 block text-xs font-medium text-slate-300">
+                Priority
+              </label>
               <select
+                id="assign-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as 'low' | 'medium' | 'high')}
                 className="w-full rounded-xl border border-white/10 bg-[#0b1021] px-3.5 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
@@ -345,8 +369,11 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Status</label>
+              <label htmlFor="assign-status" className="mb-1 block text-xs font-medium text-slate-300">
+                Status
+              </label>
               <select
+                id="assign-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as 'pending' | 'completed')}
                 className="w-full rounded-xl border border-white/10 bg-[#0b1021] px-3.5 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
@@ -357,13 +384,16 @@ export function AssignmentsPage({ onRefreshDashboard, onNotify }: AssignmentsPag
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">Description</label>
+            <label htmlFor="assign-desc" className="mb-1 block text-xs font-medium text-slate-300">
+              Description
+            </label>
             <textarea
+              id="assign-desc"
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Notes, deliverables, or rubric requirements..."
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none"
             />
           </div>
           <div className="flex justify-end gap-2.5 pt-2">

@@ -25,6 +25,7 @@ interface SearchResults {
 interface HeaderProps {
   user: User;
   dashboard: DashboardData | null;
+  mobileMenuOpen?: boolean;
   onOpenMobileMenu: () => void;
   onNavigate: (tab: NavTab) => void;
   onLogout: () => Promise<void>;
@@ -33,6 +34,7 @@ interface HeaderProps {
 export function Header({
   user,
   dashboard,
+  mobileMenuOpen = false,
   onOpenMobileMenu,
   onNavigate,
   onLogout,
@@ -53,8 +55,19 @@ export function Header({
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   useEffect(() => {
@@ -130,10 +143,12 @@ export function Header({
           <button
             type="button"
             onClick={onOpenMobileMenu}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
             className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 hover:bg-white/10 lg:hidden"
-            aria-label="Open navigation"
+            aria-label="Open navigation menu"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <div>
             <h1 className="font-display text-base font-semibold text-white sm:text-lg">
@@ -149,14 +164,22 @@ export function Header({
         <div className="flex flex-1 items-center justify-end gap-2.5 sm:gap-3">
           {/* Global Search */}
           <div ref={searchRef} className="relative hidden w-full max-w-xs md:block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <label htmlFor="header-global-search" className="sr-only">
+              Search assignments, notices, classes, or calendar events
+            </label>
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
             <input
-              type="text"
+              id="header-global-search"
+              type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onFocus={() => searchQuery.trim() && setSearchOpen(true)}
+              aria-expanded={searchOpen}
               placeholder="Search assignments, notices, classes..."
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 transition focus:border-violet-500/60 focus:bg-white/[0.07] focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-400 transition focus:border-violet-500/60 focus:bg-white/[0.07] focus:outline-none"
             />
             {searchOpen && searchResults && (
               <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-white/15 bg-[#0b1021]/95 p-3 shadow-2xl backdrop-blur-xl">
@@ -271,10 +294,12 @@ export function Header({
             <button
               type="button"
               onClick={() => setNotifOpen((prev) => !prev)}
+              aria-expanded={notifOpen}
+              aria-haspopup="true"
               className="relative rounded-xl border border-white/10 bg-white/[0.04] p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
-              aria-label="Notifications"
+              aria-label={`Notifications (${notifications.length} active)`}
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" aria-hidden="true" />
               {notifications.length > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violet-600 text-[10px] font-bold text-white">
                   {notifications.length}
@@ -328,6 +353,9 @@ export function Header({
             <button
               type="button"
               onClick={() => setProfileOpen((prev) => !prev)}
+              aria-expanded={profileOpen}
+              aria-haspopup="menu"
+              aria-label="Student profile menu"
               className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] py-1.5 pl-2 pr-2.5 text-left transition hover:bg-white/10"
             >
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-cyan-500 text-xs font-bold text-white">

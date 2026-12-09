@@ -155,7 +155,7 @@ export function OverviewPage({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Quick AI Command Strip */}
       <GlassCard className="border-violet-500/25 bg-gradient-to-r from-violet-950/40 via-[#0d1326]/90 to-cyan-950/30">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -174,28 +174,36 @@ export function OverviewPage({
           </div>
 
           <form onSubmit={handleQuickAiSubmit} className="flex flex-1 gap-2 lg:max-w-xl">
+            <label htmlFor="overview-quick-command" className="sr-only">
+              CampusPilot AI Quick Command
+            </label>
             <input
+              id="overview-quick-command"
               type="text"
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}
               placeholder='Try: "Add a Python assignment due Friday" or "Plan my study schedule"'
-              className="flex-1 rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-violet-500 focus:outline-none sm:text-sm"
+              className="flex-1 rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 text-xs text-white placeholder-slate-400 focus:border-violet-500 focus:outline-none sm:text-sm"
             />
             <button
               type="submit"
               disabled={!quickPrompt.trim() || quickLoading}
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-2 text-xs font-semibold text-white shadow-glow transition hover:brightness-110 disabled:opacity-40"
             >
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               {quickLoading ? 'Running...' : 'Run'}
             </button>
           </form>
         </div>
 
         {quickResult && (
-          <div className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-cyan-500/25 bg-black/35 p-3 text-xs text-slate-200">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-cyan-500/25 bg-black/35 p-3 text-xs text-slate-200"
+          >
             <div className="flex items-start gap-2">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" />
               <div className="whitespace-pre-line leading-relaxed">{quickResult}</div>
             </div>
             <button
@@ -209,9 +217,12 @@ export function OverviewPage({
         )}
 
         {quickError && (
-          <div className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-100">
+          <div
+            role="alert"
+            className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-100"
+          >
             <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
               <div className="leading-relaxed">{quickError}</div>
             </div>
             <button
@@ -238,19 +249,28 @@ export function OverviewPage({
             >
               <GlassCard
                 hover
+                role="button"
+                tabIndex={0}
+                aria-label={`${card.label}: ${card.value}. ${card.sub}`}
                 onClick={() => onNavigate(card.tab)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onNavigate(card.tab);
+                  }
+                }}
                 className="cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-400">{card.label}</span>
-                  <Icon className={`h-4 w-4 ${card.accent}`} />
+                  <Icon className={`h-4 w-4 ${card.accent}`} aria-hidden="true" />
                 </div>
                 <div className="mt-3 font-display text-2xl font-bold tracking-tight text-white">
                   {card.value}
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
                   <span className="truncate">{card.sub}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                 </div>
               </GlassCard>
             </motion.div>
@@ -276,8 +296,12 @@ export function OverviewPage({
               Manage →
             </button>
           </div>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
+          <div
+            className="h-60 min-w-0 overflow-hidden"
+            role="img"
+            aria-label="Bar chart of subject-wise attendance against 75 percent target"
+          >
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={dashboard.analytics.attendanceChart}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                 <XAxis dataKey="subject" stroke="#94a3b8" fontSize={11} />
@@ -320,8 +344,12 @@ export function OverviewPage({
               Planner →
             </button>
           </div>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
+          <div
+            className="h-60 min-w-0 overflow-hidden"
+            role="img"
+            aria-label="Area chart of weekly planned versus completed study hours"
+          >
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart data={dashboard.analytics.studyHoursByDay}>
                 <defs>
                   <linearGradient id="plannedGrad" x1="0" y1="0" x2="0" y2="1">
@@ -392,6 +420,7 @@ export function OverviewPage({
                   <button
                     type="button"
                     onClick={() => toggleAssignmentQuick(a.id)}
+                    aria-label={`Mark "${a.title}" as completed`}
                     className="mt-0.5 h-4 w-4 shrink-0 rounded border border-slate-500 transition hover:border-violet-400"
                     title="Mark completed"
                   />

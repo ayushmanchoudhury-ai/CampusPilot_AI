@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Check, Edit3, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -47,27 +47,31 @@ export function StudyPlannerPage({ onRefreshDashboard, onNotify }: StudyPlannerP
 
   const [deletePlanTarget, setDeletePlanTarget] = useState<StudyPlan | null>(null);
 
-  const loadPlans = async (preferId?: number) => {
-    try {
-      setLoading(true);
-      const data = await apiRequest<{ plans: StudyPlan[] }>('/study-plans');
-      setPlans(data.plans);
-      if (preferId && data.plans.some((p) => p.id === preferId)) {
-        setSelectedPlanId(preferId);
-      } else if (data.plans.length > 0 && !data.plans.some((p) => p.id === selectedPlanId)) {
-        setSelectedPlanId(data.plans[0].id);
+  const loadPlans = useCallback(
+    async (preferId?: number) => {
+      try {
+        setLoading(true);
+        const data = await apiRequest<{ plans: StudyPlan[] }>('/study-plans');
+        setPlans(data.plans);
+        if (preferId && data.plans.some((p) => p.id === preferId)) {
+          setSelectedPlanId(preferId);
+        } else if (data.plans.length > 0) {
+          setSelectedPlanId((current) =>
+            data.plans.some((p) => p.id === current) ? current : data.plans[0].id
+          );
+        }
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [onNotify]
+  );
 
   useEffect(() => {
     loadPlans();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadPlans]);
 
   const activePlan = plans.find((p) => p.id === selectedPlanId) || plans[0] || null;
 

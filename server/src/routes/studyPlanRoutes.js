@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { getDb } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { aiRateLimiter } from '../middleware/rateLimit.js';
 import { generateAndSaveStudyPlan } from '../services/academicService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { safeJsonParse, validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -49,7 +51,7 @@ router.get(
 
     const enriched = plans.map((p) => ({
       ...p,
-      subjects: JSON.parse(p.subjects_json || '[]'),
+      subjects: safeJsonParse(p.subjects_json, []),
       sessions: sessions.filter((s) => s.plan_id === p.id),
     }));
 
@@ -57,7 +59,7 @@ router.get(
   })
 );
 
-router.post('/generate', validateBody(generatePlanSchema), async (req, res) => {
+router.post('/generate', aiRateLimiter, validateBody(generatePlanSchema), async (req, res) => {
   try {
     const db = await getDb();
     const plan = await generateAndSaveStudyPlan(db, req.user.id, req.validated);
@@ -73,9 +75,10 @@ router.post('/generate', validateBody(generatePlanSchema), async (req, res) => {
 
 router.put(
   '/:id',
+  validateIdParam('id', 'study plan'),
   validateBody(updatePlanSchema),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM study_plans WHERE id = ? AND user_id = ?')
@@ -101,15 +104,16 @@ router.put(
       .prepare('SELECT * FROM study_sessions WHERE plan_id = ? ORDER BY session_date ASC, start_time ASC')
       .all(id);
     return res.json({
-      plan: { ...updated, subjects: JSON.parse(updated.subjects_json || '[]'), sessions },
+      plan: { ...updated, subjects: safeJsonParse(updated.subjects_json, []), sessions },
     });
   })
 );
 
 router.delete(
   '/:id',
+  validateIdParam('id', 'study plan'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     await db
       .prepare('DELETE FROM study_sessions WHERE plan_id = ? AND user_id = ?')
@@ -126,9 +130,10 @@ router.delete(
 
 router.post(
   '/:planId/sessions',
+  validateIdParam('planId', 'study plan'),
   validateBody(sessionSchema),
   asyncHandler(async (req, res) => {
-    const planId = Number(req.params.planId);
+    const planId = req.parsedIds.planId;
     const db = await getDb();
     const plan = await db
       .prepare('SELECT id FROM study_plans WHERE id = ? AND user_id = ?')
@@ -165,8 +170,9 @@ router.post(
 
 router.patch(
   '/sessions/:sessionId/toggle',
+  validateIdParam('sessionId', 'study session'),
   asyncHandler(async (req, res) => {
-    const sessionId = Number(req.params.sessionId);
+    const sessionId = req.parsedIds.sessionId;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM study_sessions WHERE id = ? AND user_id = ?')
@@ -189,8 +195,9 @@ router.patch(
 
 router.delete(
   '/sessions/:sessionId',
+  validateIdParam('sessionId', 'study session'),
   asyncHandler(async (req, res) => {
-    const sessionId = Number(req.params.sessionId);
+    const sessionId = req.parsedIds.sessionId;
     const db = await getDb();
     const result = await db
       .prepare('DELETE FROM study_sessions WHERE id = ? AND user_id = ?')

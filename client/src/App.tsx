@@ -1,21 +1,58 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { ToastContainer, type ToastItem } from './components/ui/Toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { apiRequest } from './lib/api';
-import { AiAssistantPage } from './pages/AiAssistantPage';
-import { AnalyticsPage } from './pages/AnalyticsPage';
-import { AssignmentsPage } from './pages/AssignmentsPage';
-import { AttendancePage } from './pages/AttendancePage';
 import { AuthPage } from './pages/AuthPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { NoticesPage } from './pages/NoticesPage';
-import { OverviewPage } from './pages/OverviewPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { StudyPlannerPage } from './pages/StudyPlannerPage';
-import { TimetablePage } from './pages/TimetablePage';
 import type { AiEngineMode, DashboardData, NavTab } from './types';
+
+const OverviewPage = lazy(() =>
+  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage }))
+);
+const AiAssistantPage = lazy(() =>
+  import('./pages/AiAssistantPage').then((m) => ({ default: m.AiAssistantPage }))
+);
+const AssignmentsPage = lazy(() =>
+  import('./pages/AssignmentsPage').then((m) => ({ default: m.AssignmentsPage }))
+);
+const StudyPlannerPage = lazy(() =>
+  import('./pages/StudyPlannerPage').then((m) => ({ default: m.StudyPlannerPage }))
+);
+const TimetablePage = lazy(() =>
+  import('./pages/TimetablePage').then((m) => ({ default: m.TimetablePage }))
+);
+const AttendancePage = lazy(() =>
+  import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage }))
+);
+const NoticesPage = lazy(() =>
+  import('./pages/NoticesPage').then((m) => ({ default: m.NoticesPage }))
+);
+const CalendarPage = lazy(() =>
+  import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage }))
+);
+const AnalyticsPage = lazy(() =>
+  import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+function WorkspaceFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+    >
+      <span className="sr-only">Loading section content...</span>
+      {Array.from({ length: 4 }).map((_, idx) => (
+        <div key={idx} className="glass-surface h-32 animate-pulse rounded-2xl" />
+      ))}
+    </div>
+  );
+}
 
 function WorkspaceApp() {
   const { user, loading: authLoading, logout } = useAuth();
@@ -24,21 +61,52 @@ function WorkspaceApp() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dashLoading, setDashLoading] = useState(false);
   const [engineMode, setEngineMode] = useState<AiEngineMode>('unconfigured');
-  const [geminiModel, setGeminiModel] = useState<string>('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState<string>('gemini-3.5-flash-lite');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const notify = useCallback((type: 'success' | 'error', message: string) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+  const hasDashboardRef = useRef(false);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    hasDashboardRef.current = Boolean(dashboard);
+  }, [dashboard]);
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (type: 'success' | 'error', message: string) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev, { id, type, message }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3800);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
 
   const refreshDashboard = useCallback(async () => {
     if (!user) return;
     try {
-      setDashLoading((prev) => (dashboard ? prev : true));
+      setDashLoading((prev) => (hasDashboardRef.current ? prev : true));
       const data = await apiRequest<DashboardData>('/dashboard');
       setDashboard(data);
     } catch (err) {
@@ -46,8 +114,7 @@ function WorkspaceApp() {
     } finally {
       setDashLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, notify]);
 
   useEffect(() => {
     if (!user) {
@@ -65,10 +132,15 @@ function WorkspaceApp() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        className="flex min-h-screen items-center justify-center"
+      >
         <div className="flex flex-col items-center gap-3">
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
-          <p className="text-xs font-medium text-slate-400">Initializing CampusPilot AI...</p>
+          <p className="text-xs font-medium text-slate-300">Initializing CampusPilot AI...</p>
         </div>
       </div>
     );
@@ -80,6 +152,13 @@ function WorkspaceApp() {
 
   return (
     <div className="flex min-h-screen bg-[#050811] text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:border focus:border-cyan-400 focus:bg-[#0b1021] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -95,64 +174,68 @@ function WorkspaceApp() {
         <Header
           user={user}
           dashboard={dashboard}
+          mobileMenuOpen={mobileMenuOpen}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onNavigate={setActiveTab}
           onLogout={logout}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-          {activeTab === 'overview' && (
-            <OverviewPage
-              dashboard={dashboard}
-              loading={dashLoading}
-              onNavigate={setActiveTab}
-              onRefresh={refreshDashboard}
-              onNotify={notify}
-            />
-          )}
-          {activeTab === 'assistant' && (
-            <AiAssistantPage
-              engineMode={engineMode}
-              geminiModel={geminiModel}
-              onDataMutated={refreshDashboard}
-              onNotify={notify}
-              onEngineModeDetected={setEngineMode}
-            />
-          )}
-          {activeTab === 'assignments' && (
-            <AssignmentsPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'study-planner' && (
-            <StudyPlannerPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'timetable' && (
-            <TimetablePage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'attendance' && (
-            <AttendancePage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'notices' && (
-            <NoticesPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'calendar' && (
-            <CalendarPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
-          )}
-          {activeTab === 'analytics' && <AnalyticsPage dashboard={dashboard} />}
-          {activeTab === 'settings' && (
-            <SettingsPage
-              engineMode={engineMode}
-              geminiModel={geminiModel}
-              onRefreshDashboard={refreshDashboard}
-              onNotify={notify}
-            />
-          )}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl flex-1 overflow-x-hidden px-4 py-6 outline-none sm:px-6"
+        >
+          <Suspense fallback={<WorkspaceFallback />}>
+            {activeTab === 'overview' && (
+              <OverviewPage
+                dashboard={dashboard}
+                loading={dashLoading}
+                onNavigate={setActiveTab}
+                onRefresh={refreshDashboard}
+                onNotify={notify}
+              />
+            )}
+            {activeTab === 'assistant' && (
+              <AiAssistantPage
+                engineMode={engineMode}
+                geminiModel={geminiModel}
+                onDataMutated={refreshDashboard}
+                onNotify={notify}
+                onEngineModeDetected={setEngineMode}
+              />
+            )}
+            {activeTab === 'assignments' && (
+              <AssignmentsPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'study-planner' && (
+              <StudyPlannerPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'timetable' && (
+              <TimetablePage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'attendance' && (
+              <AttendancePage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'notices' && (
+              <NoticesPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'calendar' && (
+              <CalendarPage onRefreshDashboard={refreshDashboard} onNotify={notify} />
+            )}
+            {activeTab === 'analytics' && <AnalyticsPage dashboard={dashboard} />}
+            {activeTab === 'settings' && (
+              <SettingsPage
+                engineMode={engineMode}
+                geminiModel={geminiModel}
+                onRefreshDashboard={refreshDashboard}
+                onNotify={notify}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 
-      <ToastContainer
-        toasts={toasts}
-        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
-      />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

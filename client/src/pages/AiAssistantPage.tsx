@@ -4,7 +4,7 @@ import { GlassCard } from '../components/ui/GlassCard';
 import type { AiEngineMode } from '../types';
 
 const REGISTERED_TOOLS = [
-  { name: 'create_assignment', desc: 'Adds validated assignments to SQLite' },
+  { name: 'create_assignment', desc: 'Adds validated assignments to database' },
   { name: 'update_assignment', desc: 'Updates status, due date, or priority' },
   { name: 'delete_assignment', desc: 'Prompts confirmation before deletion' },
   { name: 'list_assignments', desc: 'Filters by due date, status, or subject' },
@@ -26,14 +26,14 @@ interface AiAssistantPageProps {
 
 export function AiAssistantPage({
   engineMode,
-  geminiModel = 'gemini-2.5-flash',
+  geminiModel = 'gemini-3.5-flash-lite',
   onDataMutated,
   onNotify,
   onEngineModeDetected,
 }: AiAssistantPageProps) {
   return (
-    <div className="grid gap-6 xl:grid-cols-12">
-      <div className="xl:col-span-8">
+    <div className="grid min-w-0 gap-6 xl:grid-cols-12">
+      <div className="min-w-0 xl:col-span-8">
         <AgentChatPanel
           onDataMutated={onDataMutated}
           onNotify={onNotify}
@@ -41,7 +41,7 @@ export function AiAssistantPage({
         />
       </div>
 
-      <div className="space-y-4 xl:col-span-4">
+      <div className="min-w-0 space-y-4 xl:col-span-4">
         <GlassCard>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Cpu className="h-4 w-4 text-cyan-400" />

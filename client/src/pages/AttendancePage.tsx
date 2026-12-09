@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Calculator, Edit3, Info, Minus, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '../components/ui/Badge';
 import { GlassCard } from '../components/ui/GlassCard';
@@ -27,25 +27,27 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
   const [presentClasses, setPresentClasses] = useState(16);
   const [subjectTarget, setSubjectTarget] = useState(75);
 
-  const loadAttendance = async (customTarget = targetInput) => {
-    try {
-      setLoading(true);
-      const data = await apiRequest<{ records: AttendanceRecord[]; overall: AttendanceRecord }>(
-        `/attendance?target=${customTarget}`
-      );
-      setRecords(data.records);
-      setOverall(data.overall);
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadAttendance = useCallback(
+    async (customTarget: number) => {
+      try {
+        setLoading(true);
+        const data = await apiRequest<{ records: AttendanceRecord[]; overall: AttendanceRecord }>(
+          `/attendance?target=${customTarget}`
+        );
+        setRecords(data.records);
+        setOverall(data.overall);
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onNotify]
+  );
 
   useEffect(() => {
     loadAttendance(targetInput);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetInput]);
+  }, [loadAttendance, targetInput]);
 
   const handleQuickMark = async (id: number, status: 'present' | 'absent') => {
     try {
@@ -191,7 +193,11 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
             Adjust your target threshold to dynamically recalculate recovery classes for every subject.
           </p>
           <div className="mt-4 flex items-center gap-4">
+            <label htmlFor="target-attendance-slider" className="sr-only">
+              Target attendance percentage
+            </label>
             <input
+              id="target-attendance-slider"
               type="range"
               min={50}
               max={95}
@@ -255,7 +261,14 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
                 </div>
 
                 {/* Progress Bar with target tick */}
-                <div className="relative mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  role="progressbar"
+                  aria-label={`${rec.subject} attendance`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(rec.percentage)}
+                  className="relative mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+                >
                   <div
                     className={`h-full rounded-full transition-all ${
                       isBelow
@@ -299,17 +312,19 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
                     <button
                       type="button"
                       onClick={() => handleQuickMark(rec.id, 'present')}
+                      aria-label={`Mark 1 class present for ${rec.subject}`}
                       className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       Present
                     </button>
                     <button
                       type="button"
                       onClick={() => handleQuickMark(rec.id, 'absent')}
+                      aria-label={`Mark 1 class absent for ${rec.subject}`}
                       className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
                     >
-                      <Minus className="h-3.5 w-3.5" />
+                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                       Absent
                     </button>
                   </div>
@@ -319,17 +334,17 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
                       type="button"
                       onClick={() => openEdit(rec)}
                       className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 hover:bg-white/10"
-                      aria-label="Edit attendance"
+                      aria-label={`Edit attendance for ${rec.subject}`}
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
+                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(rec)}
                       className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
-                      aria-label="Delete subject"
+                      aria-label={`Delete subject ${rec.subject}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -348,31 +363,40 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Subject Name</label>
+              <label htmlFor="att-subject" className="mb-1 block text-xs text-slate-300">
+                Subject Name
+              </label>
               <input
+                id="att-subject"
                 type="text"
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="e.g., Mathematics"
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder-slate-400"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Course Code</label>
+              <label htmlFor="att-code" className="mb-1 block text-xs text-slate-300">
+                Course Code
+              </label>
               <input
+                id="att-code"
                 type="text"
                 value={subjectCode}
                 onChange={(e) => setSubjectCode(e.target.value)}
                 placeholder="e.g., MA301"
-                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder-slate-400"
               />
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Present Classes</label>
+              <label htmlFor="att-present" className="mb-1 block text-xs text-slate-300">
+                Present Classes
+              </label>
               <input
+                id="att-present"
                 type="number"
                 min={0}
                 max={totalClasses}
@@ -383,8 +407,11 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Total Classes</label>
+              <label htmlFor="att-total" className="mb-1 block text-xs text-slate-300">
+                Total Classes
+              </label>
               <input
+                id="att-total"
                 type="number"
                 min={0}
                 required
@@ -394,8 +421,11 @@ export function AttendancePage({ onRefreshDashboard, onNotify }: AttendancePageP
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-300">Target %</label>
+              <label htmlFor="att-target" className="mb-1 block text-xs text-slate-300">
+                Target %
+              </label>
               <input
+                id="att-target"
                 type="number"
                 min={50}
                 max={100}

@@ -11,6 +11,7 @@ import {
   signAuthToken,
 } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { authRateLimiter } from '../middleware/rateLimit.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { hashPassword, verifyPassword } from '../utils/crypto.js';
 import { getTodayISO } from '../utils/dateUtils.js';
@@ -42,6 +43,7 @@ const profileSchema = z.object({
 
 router.post(
   '/register',
+  authRateLimiter,
   validateBody(registerSchema),
   asyncHandler(async (req, res) => {
     const { name, email, password, university, major, semester } = req.validated;
@@ -112,6 +114,7 @@ router.post(
 
 router.post(
   '/login',
+  authRateLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
     const { email, password } = req.validated;

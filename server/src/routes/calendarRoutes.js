@@ -4,6 +4,7 @@ import { getDb } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -82,9 +83,10 @@ router.post(
 
 router.put(
   '/:id',
+  validateIdParam('id', 'calendar event'),
   validateBody(eventSchema),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM calendar_events WHERE id = ? AND user_id = ?')
@@ -109,8 +111,9 @@ router.put(
 
 router.delete(
   '/:id',
+  validateIdParam('id', 'calendar event'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const result = await db
       .prepare('DELETE FROM calendar_events WHERE id = ? AND user_id = ?')

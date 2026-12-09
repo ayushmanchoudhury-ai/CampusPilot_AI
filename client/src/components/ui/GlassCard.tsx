@@ -14,7 +14,7 @@ export function GlassCard({
 }: GlassCardProps) {
   return (
     <div
-      className={`glass-surface rounded-2xl ${hover ? 'glass-surface-hover' : ''} ${padding} ${className}`}
+      className={`glass-surface min-w-0 rounded-2xl ${hover ? 'glass-surface-hover' : ''} ${padding} ${className}`}
       {...rest}
     >
       {children}

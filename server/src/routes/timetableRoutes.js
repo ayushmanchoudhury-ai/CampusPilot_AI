@@ -6,6 +6,7 @@ import { validateBody } from '../middleware/validate.js';
 import { enrichTimetableToday } from '../services/academicService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getDayName } from '../utils/dateUtils.js';
+import { validateIdParam } from '../utils/parsers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -77,9 +78,10 @@ router.post(
 
 router.put(
   '/:id',
+  validateIdParam('id', 'timetable entry'),
   validateBody(timetableSchema),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const existing = await db
       .prepare('SELECT * FROM timetable WHERE id = ? AND user_id = ?')
@@ -104,8 +106,9 @@ router.put(
 
 router.delete(
   '/:id',
+  validateIdParam('id', 'timetable entry'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = req.parsedIds.id;
     const db = await getDb();
     const result = await db
       .prepare('DELETE FROM timetable WHERE id = ? AND user_id = ?')
