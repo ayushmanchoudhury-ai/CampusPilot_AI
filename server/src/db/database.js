@@ -301,15 +301,16 @@ export async function getDb() {
       try {
         await client.batch(SCHEMA_STATEMENTS, 'write');
       } catch (batchErr) {
+        console.warn(
+          `[CampusPilot DB] Turso batch DDL fallback to sequential execution: ${batchErr?.message || 'unknown'}`
+        );
         // Fallback to sequential DDL execution if batch DDL encounters a driver/proxy quirk
         for (const stmt of SCHEMA_STATEMENTS) {
           await client.execute(stmt);
         }
-        if (!batchErr) {
-          // unreachable, satisfies linter
-        }
       }
 
+      console.info('[CampusPilot DB] Connected to Turso libSQL and verified schema.');
       closeHandler = () => client.close();
       adapter = createTursoAdapter(client);
     } else {
@@ -325,6 +326,7 @@ export async function getDb() {
       for (const stmt of SCHEMA_STATEMENTS) {
         sqliteDb.exec(stmt);
       }
+      console.info(`[CampusPilot DB] Connected to local SQLite (${config.dbPath}) and verified schema.`);
       closeHandler = () => sqliteDb.close();
       adapter = createLocalSqliteAdapter(sqliteDb);
     }

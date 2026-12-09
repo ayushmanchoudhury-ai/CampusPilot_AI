@@ -47,8 +47,9 @@ router.post(
     const { name, email, password, university, major, semester } = req.validated;
     const db = await getDb();
 
-    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const existing = await db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email);
     if (existing) {
+      console.info(`[Auth] POST /api/auth/register -> 409 duplicate email=${email}`);
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
@@ -115,17 +116,24 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password } = req.validated;
     const db = await getDb();
-    let user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    let user = await db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email);
 
-    if (!user && email === DEMO_ACCOUNT.email) {
+    if (
+      email === DEMO_ACCOUNT.email &&
+      (!user || !verifyPassword(DEMO_ACCOUNT.password, user.password_hash))
+    ) {
       await ensureDemoUser(db);
-      user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      user = await db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(email);
     }
 
     if (!user || !verifyPassword(password, user.password_hash)) {
+      console.info(
+        `[Auth] POST /api/auth/login -> 401 reason=${!user ? 'user_not_found' : 'password_mismatch'} email=${email}`
+      );
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
+    console.info(`[Auth] POST /api/auth/login -> 200 userId=${user.id}`);
     const token = signAuthToken(user);
     setAuthCookie(res, token);
 

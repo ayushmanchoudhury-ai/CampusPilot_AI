@@ -1,4 +1,4 @@
-import { hashPassword } from '../utils/crypto.js';
+import { hashPassword, verifyPassword } from '../utils/crypto.js';
 import { addDaysISO, getTodayISO, getWeekDatesMondayToSaturday } from '../utils/dateUtils.js';
 
 /**
@@ -253,8 +253,34 @@ export async function seedDemoDataForUser(db, userId) {
 }
 
 export async function ensureDemoUser(db) {
-  const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(DEMO_ACCOUNT.email);
-  if (existing) return existing.id;
+  const existing = await db
+    .prepare('SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(DEMO_ACCOUNT.email);
+
+  if (existing) {
+    if (!verifyPassword(DEMO_ACCOUNT.password, existing.password_hash)) {
+      const refreshedHash = hashPassword(DEMO_ACCOUNT.password);
+      await db
+        .prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(refreshedHash, existing.id);
+      console.info(`[CampusPilot Seed] Synchronized demo user password hash (id=${existing.id}).`);
+    }
+
+    const [aCount, attCount, ttCount] = await Promise.all([
+      db.prepare('SELECT COUNT(*) as c FROM assignments WHERE user_id = ?').get(existing.id),
+      db.prepare('SELECT COUNT(*) as c FROM attendance WHERE user_id = ?').get(existing.id),
+      db.prepare('SELECT COUNT(*) as c FROM timetable WHERE user_id = ?').get(existing.id),
+    ]);
+    if (
+      Number(aCount?.c || 0) === 0 &&
+      Number(attCount?.c || 0) === 0 &&
+      Number(ttCount?.c || 0) === 0
+    ) {
+      await seedDemoDataForUser(db, existing.id);
+      console.info(`[CampusPilot Seed] Populated missing demo workspace data (id=${existing.id}).`);
+    }
+    return existing.id;
+  }
 
   const passwordHash = hashPassword(DEMO_ACCOUNT.password);
   const result = await db.prepare(`
@@ -272,15 +298,20 @@ export async function ensureDemoUser(db) {
   if (result.changes > 0) {
     let userId = Number(result.lastInsertRowid);
     if (!userId) {
-      const created = await db.prepare('SELECT id FROM users WHERE email = ?').get(DEMO_ACCOUNT.email);
+      const created = await db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+        .get(DEMO_ACCOUNT.email);
       userId = created?.id;
     }
     if (userId) {
       await seedDemoDataForUser(db, userId);
+      console.info(`[CampusPilot Seed] Created and seeded demo student (id=${userId}).`);
       return userId;
     }
   }
 
-  const fallback = await db.prepare('SELECT id FROM users WHERE email = ?').get(DEMO_ACCOUNT.email);
+  const fallback = await db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(DEMO_ACCOUNT.email);
   return fallback?.id ?? null;
 }

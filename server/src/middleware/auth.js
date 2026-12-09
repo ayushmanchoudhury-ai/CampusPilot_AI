@@ -14,7 +14,7 @@ export function signAuthToken(user) {
 }
 
 export function setAuthCookie(res, token) {
-  const isProd = config.nodeEnv === 'production';
+  const isProd = config.isProduction;
   const crossSite = Boolean(process.env.VERCEL ? false : config.clientOrigin.includes('https://'));
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
@@ -26,7 +26,7 @@ export function setAuthCookie(res, token) {
 }
 
 export function clearAuthCookie(res) {
-  const isProd = config.nodeEnv === 'production';
+  const isProd = config.isProduction;
   const crossSite = Boolean(process.env.VERCEL ? false : config.clientOrigin.includes('https://'));
   res.clearCookie(COOKIE_NAME, {
     path: '/',
@@ -44,9 +44,11 @@ export function sanitizeUser(row) {
 export async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-  const token = req.cookies?.[COOKIE_NAME] || bearerToken;
+  const cookieToken = req.cookies?.[COOKIE_NAME] || null;
+  const candidates = [bearerToken, cookieToken].filter(Boolean);
 
-  if (!token) {
+  if (candidates.length === 0) {
+    console.info(`[Auth] ${req.method} ${req.originalUrl} -> 401 reason=missing_token`);
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
 
@@ -57,10 +59,21 @@ export async function requireAuth(req, res, next) {
     return next(err);
   }
 
-  let payload;
-  try {
-    payload = jwt.verify(token, secret);
-  } catch {
+  let payload = null;
+  let lastVerifyErrName = 'JsonWebTokenError';
+  for (const candidate of candidates) {
+    try {
+      payload = jwt.verify(candidate, secret);
+      break;
+    } catch (err) {
+      lastVerifyErrName = err?.name || 'JsonWebTokenError';
+    }
+  }
+
+  if (!payload) {
+    console.info(
+      `[Auth] ${req.method} ${req.originalUrl} -> 401 reason=jwt_verify_failed err=${lastVerifyErrName}`
+    );
     return res.status(401).json({ error: 'Invalid or expired session. Please sign in again.' });
   }
 
@@ -68,6 +81,9 @@ export async function requireAuth(req, res, next) {
     const db = await getDb();
     const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(Number(payload.sub));
     if (!user) {
+      console.info(
+        `[Auth] ${req.method} ${req.originalUrl} -> 401 reason=user_not_found sub=${payload.sub}`
+      );
       return res.status(401).json({ error: 'User account not found.' });
     }
 
