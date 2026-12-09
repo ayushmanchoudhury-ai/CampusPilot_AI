@@ -1,0 +1,173 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { getDb } from '../db/database.js';
+import { requireAuth } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+import { generateAndSaveStudyPlan } from '../services/academicService.js';
+
+const router = Router();
+router.use(requireAuth);
+
+const generatePlanSchema = z.object({
+  title: z.string().trim().max(150).optional(),
+  focusSubject: z.string().trim().max(100).optional().default(''),
+  subjects: z.array(z.string().trim().min(1)).optional().default([]),
+  dailyHours: z.number().min(0.5).max(16).optional().default(3),
+  examDate: z.string().optional().default(''),
+  priorities: z.record(z.enum(['low', 'medium', 'high'])).optional().default({}),
+});
+
+const updatePlanSchema = z.object({
+  title: z.string().trim().min(2).max(150),
+  summary: z.string().trim().max(1000).optional().default(''),
+  daily_hours: z.number().min(0.5).max(16).optional(),
+});
+
+const sessionSchema = z.object({
+  day_label: z.string().trim().min(1).max(30),
+  session_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  subject: z.string().trim().min(1).max(100),
+  topic: z.string().trim().min(1).max(200),
+  start_time: z.string().regex(/^\d{2}:\d{2}$/),
+  duration_minutes: z.number().int().min(10).max(360),
+  session_type: z.enum(['study', 'revision', 'break']).default('study'),
+  priority: z.enum(['low', 'medium', 'high']).default('medium'),
+});
+
+router.get('/', (req, res) => {
+  const db = getDb();
+  const plans = db
+    .prepare('SELECT * FROM study_plans WHERE user_id = ? ORDER BY created_at DESC, id DESC')
+    .all(req.user.id);
+
+  const sessions = db
+    .prepare('SELECT * FROM study_sessions WHERE user_id = ? ORDER BY session_date ASC, start_time ASC')
+    .all(req.user.id);
+
+  const enriched = plans.map((p) => ({
+    ...p,
+    subjects: JSON.parse(p.subjects_json || '[]'),
+    sessions: sessions.filter((s) => s.plan_id === p.id),
+  }));
+
+  return res.json({ plans: enriched });
+});
+
+router.post('/generate', validateBody(generatePlanSchema), async (req, res) => {
+  try {
+    const db = getDb();
+    const plan = await generateAndSaveStudyPlan(db, req.user.id, req.validated);
+    return res.status(201).json({ plan });
+  } catch (err) {
+    console.error('[CampusPilot Study Plan Error]', err.message);
+    return res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to generate study plan.',
+      code: err.code || 'STUDY_PLAN_ERROR',
+    });
+  }
+});
+
+router.put('/:id', validateBody(updatePlanSchema), (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT * FROM study_plans WHERE id = ? AND user_id = ?')
+    .get(id, req.user.id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Study plan not found.' });
+  }
+
+  db.prepare(
+    `UPDATE study_plans SET title = ?, summary = ?, daily_hours = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`
+  ).run(
+    req.validated.title,
+    req.validated.summary ?? existing.summary,
+    req.validated.daily_hours ?? existing.daily_hours,
+    id,
+    req.user.id
+  );
+
+  const updated = db.prepare('SELECT * FROM study_plans WHERE id = ?').get(id);
+  const sessions = db
+    .prepare('SELECT * FROM study_sessions WHERE plan_id = ? ORDER BY session_date ASC, start_time ASC')
+    .all(id);
+  return res.json({
+    plan: { ...updated, subjects: JSON.parse(updated.subjects_json || '[]'), sessions },
+  });
+});
+
+router.delete('/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  const result = db.prepare('DELETE FROM study_plans WHERE id = ? AND user_id = ?').run(id, req.user.id);
+  if (result.changes === 0) {
+    return res.status(404).json({ error: 'Study plan not found.' });
+  }
+  return res.json({ deleted: true, id });
+});
+
+router.post('/:planId/sessions', validateBody(sessionSchema), (req, res) => {
+  const planId = Number(req.params.planId);
+  const db = getDb();
+  const plan = db
+    .prepare('SELECT id FROM study_plans WHERE id = ? AND user_id = ?')
+    .get(planId, req.user.id);
+  if (!plan) {
+    return res.status(404).json({ error: 'Study plan not found.' });
+  }
+
+  const s = req.validated;
+  const result = db
+    .prepare(
+      `INSERT INTO study_sessions (plan_id, user_id, day_label, session_date, subject, topic, start_time, duration_minutes, session_type, priority, completed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+    )
+    .run(
+      planId,
+      req.user.id,
+      s.day_label,
+      s.session_date,
+      s.subject,
+      s.topic,
+      s.start_time,
+      s.duration_minutes,
+      s.session_type,
+      s.priority
+    );
+
+  const created = db.prepare('SELECT * FROM study_sessions WHERE id = ?').get(Number(result.lastInsertRowid));
+  return res.status(201).json({ session: created });
+});
+
+router.patch('/sessions/:sessionId/toggle', (req, res) => {
+  const sessionId = Number(req.params.sessionId);
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT * FROM study_sessions WHERE id = ? AND user_id = ?')
+    .get(sessionId, req.user.id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Study session not found.' });
+  }
+
+  const nextCompleted = existing.completed === 1 ? 0 : 1;
+  db.prepare(
+    `UPDATE study_sessions SET completed = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`
+  ).run(nextCompleted, sessionId, req.user.id);
+
+  const updated = db.prepare('SELECT * FROM study_sessions WHERE id = ?').get(sessionId);
+  return res.json({ session: updated });
+});
+
+router.delete('/sessions/:sessionId', (req, res) => {
+  const sessionId = Number(req.params.sessionId);
+  const db = getDb();
+  const result = db
+    .prepare('DELETE FROM study_sessions WHERE id = ? AND user_id = ?')
+    .run(sessionId, req.user.id);
+  if (result.changes === 0) {
+    return res.status(404).json({ error: 'Study session not found.' });
+  }
+  return res.json({ deleted: true, id: sessionId });
+});
+
+export default router;
