@@ -1,18 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createClient } from '@libsql/client';
+import { createClient } from '@libsql/client/web';
 import { config } from '../config.js';
 
 let dbInstance = null;
 let initPromise = null;
-let rawClient = null;
+let closeHandler = null;
 
 export class DatabaseConfigError extends Error {
-  constructor(message) {
+  constructor(message, code = 'DATABASE_CONFIG_ERROR') {
     super(message);
     this.name = 'DatabaseConfigError';
     this.status = 503;
+    this.code = code;
   }
 }
 
@@ -36,20 +36,24 @@ function normalizeRow(row) {
   return plain;
 }
 
-function createDbAdapter(client) {
+function normalizeArgs(args) {
+  return args.map((v) => (v === undefined ? null : v));
+}
+
+function createTursoAdapter(client) {
   return {
     prepare(sql) {
       return {
         async get(...args) {
-          const result = await client.execute({ sql, args });
+          const result = await client.execute({ sql, args: normalizeArgs(args) });
           return normalizeRow(result.rows[0]);
         },
         async all(...args) {
-          const result = await client.execute({ sql, args });
+          const result = await client.execute({ sql, args: normalizeArgs(args) });
           return result.rows.map((r) => normalizeRow(r));
         },
         async run(...args) {
-          const result = await client.execute({ sql, args });
+          const result = await client.execute({ sql, args: normalizeArgs(args) });
           return {
             changes: Number(result.rowsAffected || 0),
             lastInsertRowid:
@@ -70,65 +74,39 @@ function createDbAdapter(client) {
   };
 }
 
-export async function getDb() {
-  if (dbInstance) return dbInstance;
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    const useTurso = isTursoConfigured();
-
-    if (config.isProduction && (!config.tursoDatabaseUrl || !config.tursoAuthToken)) {
-      throw new DatabaseConfigError(
-        'FATAL: TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are required in production/Vercel. Temporary /tmp SQLite storage is disabled.'
-      );
-    }
-
-    let client;
-    if (useTurso) {
-      if (!config.tursoAuthToken && !config.tursoDatabaseUrl.startsWith('file:')) {
-        throw new DatabaseConfigError(
-          'TURSO_AUTH_TOKEN is required when connecting to a remote Turso database.'
-        );
+function createLocalSqliteAdapter(sqliteDb) {
+  return {
+    prepare(sql) {
+      const stmt = sqliteDb.prepare(sql);
+      return {
+        async get(...args) {
+          return normalizeRow(stmt.get(...normalizeArgs(args)));
+        },
+        async all(...args) {
+          return stmt.all(...normalizeArgs(args)).map((r) => normalizeRow(r));
+        },
+        async run(...args) {
+          const result = stmt.run(...normalizeArgs(args));
+          return {
+            changes: Number(result.changes || 0),
+            lastInsertRowid:
+              result.lastInsertRowid !== undefined && result.lastInsertRowid !== null
+                ? Number(result.lastInsertRowid)
+                : 0,
+          };
+        },
+      };
+    },
+    async exec(sql) {
+      sqliteDb.exec(sql);
+    },
+    async batch(statements) {
+      for (const sql of statements) {
+        sqliteDb.exec(sql);
       }
-      client = createClient({
-        url: config.tursoDatabaseUrl,
-        authToken: config.tursoAuthToken || undefined,
-      });
-    } else {
-      // Local development fallback to persistent local SQLite file (never /tmp)
-      const dbDir = path.dirname(config.dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
-      }
-      client = createClient({
-        url: pathToFileURL(config.dbPath).href,
-      });
-      await client.execute('PRAGMA journal_mode = WAL;');
-    }
-
-    await client.execute('PRAGMA foreign_keys = ON;');
-    await initializeSchema(client);
-
-    rawClient = client;
-    dbInstance = createDbAdapter(client);
-    return dbInstance;
-  })();
-
-  try {
-    return await initPromise;
-  } catch (err) {
-    initPromise = null;
-    throw err;
-  }
-}
-
-export async function closeDb() {
-  if (rawClient) {
-    rawClient.close();
-  }
-  rawClient = null;
-  dbInstance = null;
-  initPromise = null;
+    },
+    client: sqliteDb,
+  };
 }
 
 const SCHEMA_STATEMENTS = [
@@ -274,6 +252,84 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_chat_messages_conv ON chat_messages(conversation_id, id)`,
 ];
 
-async function initializeSchema(client) {
-  await client.batch(SCHEMA_STATEMENTS, 'write');
+export async function getDb() {
+  if (dbInstance) return dbInstance;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    const useTurso = isTursoConfigured();
+
+    if (config.isProduction && (!config.tursoDatabaseUrl || !config.tursoAuthToken)) {
+      throw new DatabaseConfigError(
+        'FATAL: TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are required in production/Vercel. Temporary /tmp SQLite storage is disabled.',
+        'TURSO_ENV_MISSING'
+      );
+    }
+
+    let adapter;
+    if (useTurso) {
+      if (!config.tursoAuthToken) {
+        throw new DatabaseConfigError(
+          'TURSO_AUTH_TOKEN is required when connecting to a remote Turso database.',
+          'TURSO_TOKEN_MISSING'
+        );
+      }
+
+      // Convert libsql:// to https:// cleanly for stateless Vercel HTTP execution if needed,
+      // while @libsql/client/web supports libsql://, https://, and wss:// natively.
+      const client = createClient({
+        url: config.tursoDatabaseUrl,
+        authToken: config.tursoAuthToken,
+      });
+
+      try {
+        await client.batch(SCHEMA_STATEMENTS, 'write');
+      } catch (batchErr) {
+        // Fallback to sequential DDL execution if batch DDL encounters a driver/proxy quirk
+        for (const stmt of SCHEMA_STATEMENTS) {
+          await client.execute(stmt);
+        }
+        if (!batchErr) {
+          // unreachable, satisfies linter
+        }
+      }
+
+      closeHandler = () => client.close();
+      adapter = createTursoAdapter(client);
+    } else {
+      // Local development only: Node built-in SQLite (no native npm addons)
+      const dbDir = path.dirname(config.dbPath);
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
+      }
+      const { DatabaseSync } = await import('node:sqlite');
+      const sqliteDb = new DatabaseSync(config.dbPath);
+      sqliteDb.exec('PRAGMA foreign_keys = ON;');
+      sqliteDb.exec('PRAGMA journal_mode = WAL;');
+      for (const stmt of SCHEMA_STATEMENTS) {
+        sqliteDb.exec(stmt);
+      }
+      closeHandler = () => sqliteDb.close();
+      adapter = createLocalSqliteAdapter(sqliteDb);
+    }
+
+    dbInstance = adapter;
+    return dbInstance;
+  })();
+
+  try {
+    return await initPromise;
+  } catch (err) {
+    initPromise = null;
+    throw err;
+  }
+}
+
+export async function closeDb() {
+  if (closeHandler) {
+    closeHandler();
+  }
+  closeHandler = null;
+  dbInstance = null;
+  initPromise = null;
 }

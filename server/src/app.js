@@ -5,7 +5,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { config } from './config.js';
+import { assertJwtSecret, config } from './config.js';
 import { getDb, isTursoConfigured } from './db/database.js';
 import { ensureDemoUser } from './db/seed.js';
 import aiRoutes from './routes/aiRoutes.js';
@@ -35,6 +35,15 @@ async function ensureDatabaseReady() {
   return db;
 }
 
+function redactSecrets(message) {
+  let msg = String(message || 'Internal server error');
+  const secrets = [config.tursoAuthToken, config.jwtSecret, config.geminiApiKey].filter(Boolean);
+  for (const secret of secrets) {
+    msg = msg.split(secret).join('[REDACTED]');
+  }
+  return msg;
+}
+
 app.use(
   helmet({
     contentSecurityPolicy: false,
@@ -56,17 +65,24 @@ app.use(
         host &&
         (normalized === `https://${host}` || normalized === `http://${host}`)
     );
+    const isVercelDeployment = Boolean(
+      process.env.VERCEL && normalized.startsWith('https://') && normalized.endsWith('.vercel.app')
+    );
 
     if (
       !origin ||
       isSameHost ||
+      isVercelDeployment ||
       allowedOrigins.includes(normalized) ||
       normalized.startsWith('http://localhost:') ||
       normalized.startsWith('http://127.0.0.1:')
     ) {
       return callback(null, { origin: true, credentials: true });
     }
-    return callback(new Error('Not allowed by CORS'));
+    const corsErr = new Error('Origin not allowed by CORS');
+    corsErr.status = 403;
+    corsErr.code = 'CORS_FORBIDDEN';
+    return callback(corsErr);
   })
 );
 
@@ -85,6 +101,7 @@ app.use('/api', async (_req, _res, next) => {
 
 app.get('/api/health', async (_req, res, next) => {
   try {
+    assertJwtSecret();
     const db = await ensureDatabaseReady();
     await db.prepare('SELECT 1 as ok').get();
     return res.json({
@@ -124,10 +141,15 @@ if (!process.env.VERCEL) {
   }
 }
 
-app.use((err, _req, res, _next) => {
-  console.error('[CampusPilot API Error]', err);
-  res.status(err.status || err.statusCode || 500).json({
-    error: err.message || 'Internal server error',
+app.use((err, req, res, _next) => {
+  const status = err.status || err.statusCode || 500;
+  const safeMessage = redactSecrets(err.message);
+  console.error(
+    `[CampusPilot API Error] ${req.method} ${req.originalUrl} status=${status} name=${err.name || 'Error'} code=${err.code || 'NONE'} message=${safeMessage}`
+  );
+  res.status(status).json({
+    error: safeMessage,
+    code: err.code || 'INTERNAL_SERVER_ERROR',
   });
 });
 

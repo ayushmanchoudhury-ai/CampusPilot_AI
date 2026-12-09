@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import { createClient } from '@libsql/client';
+import { DatabaseSync } from 'node:sqlite';
 import { config } from '../config.js';
 import { closeDb, getDb } from './database.js';
 
@@ -28,35 +27,35 @@ async function migrateLocalSqliteToTurso() {
     return;
   }
 
-  const localClient = createClient({ url: pathToFileURL(config.dbPath).href });
+  const localDb = new DatabaseSync(config.dbPath);
   const remoteDb = await getDb();
 
   console.log(`Migrating existing records from ${config.dbPath} -> Turso (non-destructive INSERT OR IGNORE)...`);
 
   for (const table of TABLES_IN_ORDER) {
-    const res = await localClient.execute(`SELECT * FROM ${table}`);
-    if (res.rows.length === 0) {
+    const rows = localDb.prepare(`SELECT * FROM ${table}`).all();
+    if (rows.length === 0) {
       console.log(`- ${table}: 0 rows`);
       continue;
     }
 
-    const columns = Object.keys(res.rows[0]);
+    const columns = Object.keys(rows[0]);
     const placeholders = columns.map(() => '?').join(', ');
     const sql = `INSERT OR IGNORE INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
     const stmt = remoteDb.prepare(sql);
 
     let inserted = 0;
-    for (const row of res.rows) {
+    for (const row of rows) {
       const values = columns.map((col) =>
         typeof row[col] === 'bigint' ? Number(row[col]) : row[col]
       );
       const r = await stmt.run(...values);
       inserted += r.changes;
     }
-    console.log(`- ${table}: ${res.rows.length} source row(s), ${inserted} newly inserted`);
+    console.log(`- ${table}: ${rows.length} source row(s), ${inserted} newly inserted`);
   }
 
-  localClient.close();
+  localDb.close();
   await closeDb();
   console.log('Turso migration complete without deleting or overwriting existing records.');
 }

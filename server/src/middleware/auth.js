@@ -1,13 +1,14 @@
 import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { assertJwtSecret, config } from '../config.js';
 import { getDb } from '../db/database.js';
 
 const COOKIE_NAME = 'campuspilot_token';
 
 export function signAuthToken(user) {
+  const secret = assertJwtSecret();
   return jwt.sign(
     { sub: user.id, email: user.email },
-    config.jwtSecret,
+    secret,
     { expiresIn: '7d' }
   );
 }
@@ -49,9 +50,16 @@ export async function requireAuth(req, res, next) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
 
+  let secret;
+  try {
+    secret = assertJwtSecret();
+  } catch (err) {
+    return next(err);
+  }
+
   let payload;
   try {
-    payload = jwt.verify(token, config.jwtSecret);
+    payload = jwt.verify(token, secret);
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session. Please sign in again.' });
   }

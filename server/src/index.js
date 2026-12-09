@@ -1,9 +1,10 @@
 import app from './app.js';
-import { config } from './config.js';
+import { assertJwtSecret, config } from './config.js';
 import { getDb, isTursoConfigured } from './db/database.js';
 import { ensureDemoUser } from './db/seed.js';
 import { getAiEngineMode } from './services/geminiClient.js';
 
+assertJwtSecret();
 const db = await getDb();
 if (!config.isProduction) {
   await ensureDemoUser(db);

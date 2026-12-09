@@ -9,19 +9,32 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 dotenv.config({ path: path.join(projectRoot, '.env') });
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
-const nodeEnv = process.env.NODE_ENV || 'development';
+function cleanEnv(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+}
+
+const nodeEnv = cleanEnv(process.env.NODE_ENV) || 'development';
 const isProduction = Boolean(process.env.VERCEL || nodeEnv === 'production');
 
-const rawDbPath = (process.env.DB_PATH || '').trim() || './data/campuspilot.db';
+const rawDbPath = cleanEnv(process.env.DB_PATH) || './data/campuspilot.db';
 const resolvedDbPath = path.isAbsolute(rawDbPath)
   ? rawDbPath
   : path.resolve(__dirname, '..', rawDbPath);
 
-const jwtSecret = (process.env.JWT_SECRET || '').trim();
-if (!jwtSecret || jwtSecret.length < 16 || jwtSecret.startsWith('replace_with_')) {
-  throw new Error(
-    'FATAL: JWT_SECRET environment variable is missing or uses an example placeholder. Copy .env.example to .env and set a strong random JWT_SECRET (at least 32 characters).'
-  );
+const jwtSecret = cleanEnv(process.env.JWT_SECRET);
+
+export function assertJwtSecret() {
+  if (!jwtSecret || jwtSecret.length < 16 || jwtSecret.startsWith('replace_with_')) {
+    const err = new Error(
+      'Server configuration error: JWT_SECRET is missing, shorter than 16 characters, or uses a placeholder value.'
+    );
+    err.status = 503;
+    err.code = 'JWT_SECRET_INVALID';
+    throw err;
+  }
+  return jwtSecret;
 }
 
 export const config = {
@@ -29,11 +42,11 @@ export const config = {
   nodeEnv,
   isProduction,
   jwtSecret,
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  clientOrigin: cleanEnv(process.env.CLIENT_ORIGIN) || 'http://localhost:5173',
   dbPath: resolvedDbPath,
-  tursoDatabaseUrl: (process.env.TURSO_DATABASE_URL || '').trim(),
-  tursoAuthToken: (process.env.TURSO_AUTH_TOKEN || '').trim(),
-  geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
-  geminiModel: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(),
-  allowDemoFallback: String(process.env.ALLOW_DEMO_FALLBACK || 'false').toLowerCase() === 'true',
+  tursoDatabaseUrl: cleanEnv(process.env.TURSO_DATABASE_URL),
+  tursoAuthToken: cleanEnv(process.env.TURSO_AUTH_TOKEN),
+  geminiApiKey: cleanEnv(process.env.GEMINI_API_KEY),
+  geminiModel: cleanEnv(process.env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
+  allowDemoFallback: cleanEnv(process.env.ALLOW_DEMO_FALLBACK).toLowerCase() === 'true',
 };
