@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { getDb } from '../db/database.js';
-import { DEMO_ACCOUNT, seedDemoDataForUser } from '../db/seed.js';
+import { DEMO_ACCOUNT, ensureDemoUser, seedDemoDataForUser } from '../db/seed.js';
 import {
   clearAuthCookie,
   requireAuth,
@@ -115,7 +115,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password } = req.validated;
     const db = await getDb();
-    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    let user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+
+    if (!user && email === DEMO_ACCOUNT.email) {
+      await ensureDemoUser(db);
+      user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    }
 
     if (!user || !verifyPassword(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid email or password.' });

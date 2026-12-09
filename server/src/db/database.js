@@ -68,7 +68,12 @@ function createTursoAdapter(client) {
       return client.executeMultiple(sql);
     },
     async batch(statements) {
-      return client.batch(statements, 'write');
+      const normalized = statements.map((item) =>
+        typeof item === 'string'
+          ? item
+          : { sql: item.sql, args: normalizeArgs(item.args || []) }
+      );
+      return client.batch(normalized, 'write');
     },
     client,
   };
@@ -101,8 +106,19 @@ function createLocalSqliteAdapter(sqliteDb) {
       sqliteDb.exec(sql);
     },
     async batch(statements) {
-      for (const sql of statements) {
-        sqliteDb.exec(sql);
+      sqliteDb.exec('BEGIN');
+      try {
+        for (const item of statements) {
+          if (typeof item === 'string') {
+            sqliteDb.exec(item);
+          } else {
+            sqliteDb.prepare(item.sql).run(...normalizeArgs(item.args || []));
+          }
+        }
+        sqliteDb.exec('COMMIT');
+      } catch (err) {
+        sqliteDb.exec('ROLLBACK');
+        throw err;
       }
     },
     client: sqliteDb,

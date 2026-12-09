@@ -24,13 +24,23 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-let devSeeded = false;
+let demoEnsured = false;
+let demoEnsurePromise = null;
 async function ensureDatabaseReady() {
   const db = await getDb();
-  // Never auto-seed or overwrite user data in production/Vercel
-  if (!config.isProduction && !devSeeded) {
-    await ensureDemoUser(db);
-    devSeeded = true;
+  // Seed demo student once only if missing; never overwrite or reseed existing user data
+  if (!demoEnsured) {
+    if (!demoEnsurePromise) {
+      demoEnsurePromise = ensureDemoUser(db)
+        .then(() => {
+          demoEnsured = true;
+        })
+        .catch((err) => {
+          demoEnsurePromise = null;
+          throw err;
+        });
+    }
+    await demoEnsurePromise;
   }
   return db;
 }

@@ -6,9 +6,7 @@ import { getAiEngineMode } from './services/geminiClient.js';
 
 assertJwtSecret();
 const db = await getDb();
-if (!config.isProduction) {
-  await ensureDemoUser(db);
-}
+await ensureDemoUser(db);
 
 app.listen(config.port, () => {
   const mode = getAiEngineMode();
