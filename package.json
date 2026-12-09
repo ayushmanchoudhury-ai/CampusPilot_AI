@@ -4,10 +4,11 @@
   "description": "CampusPilot AI — Your Smart Campus. One AI Agent.",
   "private": true,
   "scripts": {
+    "postinstall": "npm --prefix client install --include=dev && npm --prefix server install",
     "dev": "concurrently -n API,WEB -c cyan,magenta \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server run start",
-    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+    "install:all": "npm install"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
